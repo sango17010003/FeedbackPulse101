@@ -17,7 +17,7 @@ const SUBSCRIPTION_PLANS = [
   { id: 'PLAN_3M', label: '3 Months', months: 3, days: 90, price: 399, badge: 'Starter' },
   { id: 'PLAN_6M', label: '6 Months', months: 6, days: 180, price: 699, badge: 'Save ₹99' },
   { id: 'PLAN_12M', label: '12 Months', months: 12, days: 365, price: 1199, badge: 'Best Value' },
-  { id: 'STAND_ONLY', label: 'Stand Only', months: 0, days: 0, price: 499, badge: 'Hardware Only' },
+  { id: 'STAND_ONLY', label: 'Stand Only + 3M', months: 3, days: 90, price: 799, badge: 'Stand + 3M Service' },
 ];
 
 const BUNDLE_2PC_PRICE = 1499;
@@ -240,7 +240,7 @@ export default function App() {
           <button onClick={() => setLegalModal('refund')} className="hover:text-amber-300 transition">Refund &amp; Cancellation</button>
           <button onClick={() => setLegalModal('contact')} className="hover:text-amber-300 transition">Contact &amp; Grievance</button>
         </div>
-        <p>FeedbackPulse101 • MSME Registered Enterprise • Zero Ad Trackers • 15-Day Account Recovery • SSL &amp; RLS Protected</p>
+        <p>FeedbackPulse101 • MSME Registered Enterprise • Support: +91 8827379677 • support@feedbackpulse101.in • Zero Ad Trackers • 15-Day Account Recovery • SSL &amp; RLS Protected</p>
       </footer>
 
       {legalModal && <LegalModal type={legalModal} onClose={() => setLegalModal(null)} />}
@@ -1975,6 +1975,10 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
   const [activeBundleFilter, setActiveBundleFilter] = useState('ALL');
   const [copiedId, setCopiedId] = useState('');
 
+  const [chartType, setChartType] = useState('PIE');
+  const [analyticsStandId, setAnalyticsStandId] = useState('ALL');
+  const [receive15dReports, setReceive15dReports] = useState(profile?.receive_15d_reports !== false);
+
   const [payStand, setPayStand] = useState(null);
   const [selectedPlanId, setSelectedPlanId] = useState('PLAN_3M');
   const [selectedPayMethod, setSelectedPayMethod] = useState('CASH');
@@ -2026,6 +2030,16 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
   };
 
   useEffect(() => { loadOwnerData(); }, [session]);
+
+  const toggle15dEmailPreference = async () => {
+    const nextVal = !receive15dReports;
+    setReceive15dReports(nextVal);
+    await supabase
+      .from('owner_profiles')
+      .update({ receive_15d_reports: nextVal })
+      .eq('id', session.user.id);
+    setPayNotice(nextVal ? '15-Day Automated Review Emails enabled.' : '15-Day Automated Review Emails paused.');
+  };
 
   const openSocialLinksModal = (s) => {
     setSocialModalStand(s);
@@ -2140,13 +2154,41 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
     return Math.max(0, Math.ceil((targetTime - Date.now()) / (1000 * 60 * 60 * 24)));
   };
 
-  const expiringSoonStands = stands.filter((s) => s.is_active && s.plan_type !== 'STAND_ONLY' && getDaysLeft(s.subscription_expires_at) <= 7);
+  const expiringSoonStands = stands.filter(
+    (s) => s.is_active && getDaysLeft(s.subscription_expires_at) <= 7
+  );
   const bundleNames = Array.from(new Set(stands.map((s) => s.bundle_name).filter(Boolean)));
   const visibleStands = activeBundleFilter === 'ALL'
     ? stands
     : stands.filter((s) => s.bundle_name === activeBundleFilter);
 
   const selectedPlanObj = SUBSCRIPTION_PLANS.find((p) => p.id === selectedPlanId) || SUBSCRIPTION_PLANS[0];
+
+  // Last 15-day analytics calculations (declared above return)
+  const fifteenDaysAgoMs = Date.now() - 15 * 24 * 60 * 60 * 1000;
+  const recent15dLogs = logs.filter((l) => {
+    const isWithin15d = new Date(l.created_at).getTime() >= fifteenDaysAgoMs;
+    const matchesStand = analyticsStandId === 'ALL' || l.stand_id === analyticsStandId;
+    return isWithin15d && matchesStand;
+  });
+
+  const pos15d = recent15dLogs.filter((l) => l.rating_score >= 8).length;
+  const priv15d = recent15dLogs.length - pos15d;
+  const posAngle = recent15dLogs.length > 0 ? Math.round((pos15d / recent15dLogs.length) * 360) : 180;
+
+  const last15Dates = Array.from({ length: 15 }, (_, idx) => {
+    const d = new Date(Date.now() - (14 - idx) * 24 * 60 * 60 * 1000);
+    const key = d.toLocaleDateString('en-CA');
+    const dayLogs = recent15dLogs.filter((l) => new Date(l.created_at).toLocaleDateString('en-CA') === key);
+    return {
+      dateKey: key,
+      shortDate: d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }),
+      total: dayLogs.length,
+      positive: dayLogs.filter((l) => l.rating_score >= 8).length,
+      privateCount: dayLogs.filter((l) => l.rating_score < 8).length,
+    };
+  });
+  const maxDateCount = Math.max(1, ...last15Dates.map((d) => d.total));
 
   const submitIndividualPayment = async () => {
     if (!payStand) return;
@@ -2249,7 +2291,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
             onClick={() => { setPayStand(expiringSoonStands[0]); setSelectedPlanId('PLAN_3M'); setSelectedPayMethod('CASH'); }}
             className="px-4 py-2 rounded-xl bg-stone-950 text-white text-xs font-bold"
           >
-            Renew Now (3 / 6 / 12 Months / Stand Only)
+            Renew Now (3 / 6 / 12 Months / Stand Only + 3M)
           </button>
         </div>
       )}
@@ -2260,6 +2302,145 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
           <button onClick={() => setPayNotice('')}><X className="w-4 h-4" /></button>
         </div>
       )}
+
+      {/* Last 15 Days Pictorial Review Analytics (Pie Chart / Bar Graph Switcher + Date-Wise Breakdown) */}
+      <div className={`p-6 space-y-5 ${THEME.card}`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-extrabold text-lg text-white">Last 15 Days Review Analytics</h2>
+            <p className={`text-xs ${THEME.muted}`}>
+              Stand-wise &amp; date-wise performance • Auto-emailed every 15 days
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={analyticsStandId}
+              onChange={(e) => setAnalyticsStandId(e.target.value)}
+              className={THEME.select}
+            >
+              <option value="ALL">All Stands ({stands.length})</option>
+              {stands.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.business_name} ({s.stand_slug})
+                </option>
+              ))}
+            </select>
+
+            <div className="inline-flex rounded-xl border border-white/20 bg-stone-900 p-1 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setChartType('PIE')}
+                className={`px-3 py-1.5 rounded-lg transition ${
+                  chartType === 'PIE' ? 'bg-amber-400 text-stone-950' : 'text-stone-300 hover:text-white'
+                }`}
+              >
+                Pie Chart
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartType('BAR')}
+                className={`px-3 py-1.5 rounded-lg transition ${
+                  chartType === 'BAR' ? 'bg-amber-400 text-stone-950' : 'text-stone-300 hover:text-white'
+                }`}
+              >
+                Bar Graph
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={toggle15dEmailPreference}
+              className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                receive15dReports
+                  ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200'
+                  : 'border-white/20 bg-stone-900 text-stone-300'
+              }`}
+            >
+              15d Email: {receive15dReports ? 'ON' : 'OFF'}
+            </button>
+          </div>
+        </div>
+
+        {chartType === 'PIE' ? (
+          <div className="grid sm:grid-cols-2 gap-6 items-center pt-2">
+            <div className="flex flex-col items-center justify-center gap-3">
+              <div
+                style={{
+                  background:
+                    recent15dLogs.length === 0
+                      ? '#292524'
+                      : `conic-gradient(#10b981 0deg ${posAngle}deg, #f43f5e ${posAngle}deg 360deg)`,
+                }}
+                className="w-44 h-44 rounded-full flex items-center justify-center shadow-inner border border-white/15"
+              >
+                <div className="w-28 h-28 rounded-full bg-stone-950 flex flex-col items-center justify-center text-center">
+                  <span className="text-2xl font-extrabold text-white">{recent15dLogs.length}</span>
+                  <span className="text-[10px] uppercase tracking-wider text-stone-300">15d Reviews</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className={`p-3.5 flex items-center justify-between ${THEME.subCard}`}>
+                <span className="flex items-center gap-2 font-bold text-emerald-300">
+                  <span className="w-3 h-3 rounded-full bg-emerald-500" /> Google-Routed (8–15★)
+                </span>
+                <span className="font-extrabold text-white">
+                  {pos15d} ({recent15dLogs.length ? Math.round((pos15d / recent15dLogs.length) * 100) : 0}%)
+                </span>
+              </div>
+              <div className={`p-3.5 flex items-center justify-between ${THEME.subCard}`}>
+                <span className="flex items-center gap-2 font-bold text-rose-300">
+                  <span className="w-3 h-3 rounded-full bg-rose-500" /> Private Resolution (&lt;8★)
+                </span>
+                <span className="font-extrabold text-white">
+                  {priv15d} ({recent15dLogs.length ? Math.round((priv15d / recent15dLogs.length) * 100) : 0}%)
+                </span>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="pt-2 space-y-3">
+            <div className="h-44 flex items-end gap-1.5 sm:gap-2 pt-4 px-2 border-b border-white/15">
+              {last15Dates.map((d) => {
+                const heightPct = Math.round((d.total / maxDateCount) * 100);
+                return (
+                  <div key={d.dateKey} className="flex-1 flex flex-col items-center gap-1 h-full justify-end group">
+                    <span className="text-[10px] font-bold text-amber-300">{d.total > 0 ? d.total : ''}</span>
+                    <div
+                      title={`${d.shortDate}: ${d.total} total (${d.positive} Google, ${d.privateCount} Private)`}
+                      style={{ height: `${Math.max(d.total > 0 ? 10 : 3, heightPct)}%` }}
+                      className={`w-full rounded-t-lg transition-all ${
+                        d.total > 0 ? 'bg-amber-400 hover:bg-amber-300' : 'bg-stone-800'
+                      }`}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex justify-between text-[10px] font-mono text-stone-300 px-1">
+              <span>{last15Dates[0]?.shortDate}</span>
+              <span>{last15Dates[7]?.shortDate}</span>
+              <span>{last15Dates[14]?.shortDate}</span>
+            </div>
+          </div>
+        )}
+
+        <div className="grid sm:grid-cols-3 gap-2.5 pt-2 border-t border-white/15 text-xs">
+          {stands.map((s) => {
+            const sCount = logs.filter((l) => l.stand_id === s.id && new Date(l.created_at).getTime() >= fifteenDaysAgoMs).length;
+            return (
+              <div key={s.id} className={`p-3 flex items-center justify-between ${THEME.subCard}`}>
+                <span className="font-bold text-white truncate">
+                  {s.business_name} <span className="text-amber-300 font-mono">({s.stand_slug})</span>
+                </span>
+                <span className="font-extrabold text-emerald-300 shrink-0">{sCount} / 15d</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
 
       {bundleNames.length > 0 && (
         <div className={`p-4 space-y-3 ${THEME.card}`}>
@@ -2303,7 +2484,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
         <h2 className="font-bold text-lg text-white drop-shadow">Your QR &amp; NFC Stands ({visibleStands.length})</h2>
         {visibleStands.length === 0 ? (
           <div className={`p-8 text-center text-sm ${THEME.card}`}>
-            No QR stands are linked to <strong className="text-white">{session.user.email}</strong> yet. Contact support@feedbackpulse101.in to link your stand.
+            No QR stands are linked to <strong className="text-white">{session.user.email}</strong> yet. Contact support@feedbackpulse101.in or +91 8827379677 to link your stand.
           </div>
         ) : (
           <div className="grid md:grid-cols-2 gap-5">
@@ -2311,7 +2492,6 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
               const daysLeft = getDaysLeft(s.subscription_expires_at);
               const shareUrl = `${window.location.origin}/r/${s.stand_slug}`;
               const currentPlan = SUBSCRIPTION_PLANS.find((p) => p.id === s.plan_type) || SUBSCRIPTION_PLANS[0];
-              const isStandOnly = s.plan_type === 'STAND_ONLY';
               return (
                 <div key={s.id} className={`p-6 space-y-4 ${THEME.card}`}>
                   <div className="flex items-start justify-between gap-2">
@@ -2336,13 +2516,11 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
                     <span className={`text-xs font-bold px-3 py-1 rounded-full ${
                       !s.is_active
                         ? 'bg-rose-500/25 text-rose-200 border border-rose-400/40'
-                        : isStandOnly
-                        ? 'bg-sky-500/25 text-sky-200 border border-sky-400/40'
                         : daysLeft <= 7
                         ? 'bg-amber-400/25 text-amber-200 border border-amber-300/40'
                         : 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40'
                     }`}>
-                      {!s.is_active ? 'Cancelled' : isStandOnly ? 'Stand Only' : `${daysLeft} days left`}
+                      {!s.is_active ? 'Cancelled' : `${daysLeft} days left`}
                     </span>
                   </div>
 
@@ -2368,7 +2546,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
                       className={`flex-1 py-2.5 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 ${THEME.primaryBtn}`}
                     >
                       <CreditCard className="w-3.5 h-3.5" />
-                      {isStandOnly ? 'Plans & Pay (Stand Only)' : `Plans & Pay (${daysLeft}d left)`}
+                      Plans &amp; Pay ({daysLeft}d left)
                     </button>
 
                     <button
@@ -2425,7 +2603,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
         </div>
       </div>
 
-      {/* MODAL 1: 4 Plan Options (3M / 6M / 12M / Stand Only) + 2-Piece Bundle Info */}
+      {/* MODAL 1: 4 Plan Options (3M / 6M / 12M / Stand Only + 3M) + 2-Piece Bundle Info */}
       {payStand && (
         <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50">
           <div className={`max-w-lg w-full p-6 space-y-4 ${THEME.card}`}>
@@ -2453,7 +2631,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
                   <div className="font-extrabold text-sm pt-0.5 text-white">{plan.label}</div>
                   <div className={`text-base font-extrabold ${THEME.accentText}`}>₹{plan.price}</div>
                   <div className={`text-[10px] ${THEME.muted}`}>
-                    {plan.months > 0 ? `₹${Math.round(plan.price / plan.months)}/mo` : 'One-time stand'}
+                    {plan.id === 'STAND_ONLY' ? 'Incl. 3M service' : `₹${Math.round(plan.price / plan.months)}/mo`}
                   </div>
                 </button>
               ))}
@@ -2639,7 +2817,7 @@ function LegalModal({ type, onClose }) {
             <ul className="list-disc pl-5 space-y-1">
               <li><strong className="text-white">Cloudflare, Inc.</strong> — CDN Hosting, DNS, SSL/TLS &amp; Turnstile Bot Protection (Global Edge)</li>
               <li><strong className="text-white">Supabase, Inc.</strong> — PostgreSQL Database, Row-Level Security &amp; OTP Auth (AWS Cloud)</li>
-              <li><strong className="text-white">Resend, Inc.</strong> — Transactional 8-Digit OTP Email Delivery (US/Global Cloud)</li>
+              <li><strong className="text-white">Resend, Inc.</strong> — Transactional 8-Digit OTP &amp; 15-Day Digest Email Delivery (US/Global Cloud)</li>
               <li><strong className="text-white">Google LLC (Google Maps)</strong> — Destination review platform when guests voluntarily choose to post publicly</li>
             </ul>
             <p><strong className="text-white">5. 72-Hour Data Breach Notification:</strong> Automated anomaly alerts trigger immediately upon detection, and any confirmed personal data breach is reported within <strong className="text-white">72 hours</strong> to the Data Protection Board of India and affected users.</p>
@@ -2648,7 +2826,7 @@ function LegalModal({ type, onClose }) {
 
         {type === 'refund' && (
           <div className={`text-xs sm:text-sm space-y-3 leading-relaxed ${THEME.muted}`}>
-            <p>Physical QR/NFC stands include transit-damage replacement. Software subscription plans (<strong className="text-white">3 Months ₹399</strong>, <strong className="text-white">6 Months ₹699</strong>, <strong className="text-white">12 Months ₹1,199</strong>, <strong className="text-white">Stand Only ₹499</strong>, or <strong className="text-white">2-Piece Bundle ₹1,499</strong>) can be cancelled anytime in the Owner Dashboard via 8-digit OTP verification prior to the next billing cycle.</p>
+            <p>Physical QR/NFC stands include transit-damage replacement. Software subscription plans (<strong className="text-white">3 Months ₹399</strong>, <strong className="text-white">6 Months ₹699</strong>, <strong className="text-white">12 Months ₹1,199</strong>, <strong className="text-white">Stand Only + 3 Months Service ₹799</strong>, or <strong className="text-white">2-Piece Bundle ₹1,499</strong>) can be cancelled anytime in the Owner Dashboard via 8-digit OTP verification prior to the next billing cycle.</p>
           </div>
         )}
 
@@ -2656,6 +2834,7 @@ function LegalModal({ type, onClose }) {
           <div className={`text-xs sm:text-sm space-y-3 leading-relaxed ${THEME.muted}`}>
             <p><strong className="text-white">Enterprise Name:</strong> FeedbackPulse101 (MSME Registered Enterprise)</p>
             <p><strong className="text-white">Location:</strong> Bhopal / Raisen, Madhya Pradesh, India</p>
+            <p><strong className="text-white">Phone &amp; WhatsApp Support:</strong> +91 8827379677</p>
             <p><strong className="text-white">Grievance &amp; Privacy Email:</strong> support@feedbackpulse101.in (Response within 48 hours)</p>
           </div>
         )}
