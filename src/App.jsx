@@ -3,7 +3,8 @@ import {
   ShieldCheck, QrCode, Star, AlertTriangle, CheckCircle2, LogOut,
   Plus, Layers, CreditCard, Banknote, Smartphone, Clock,
   Lock, ExternalLink, Copy, Check, X, Building2, Sparkles, Edit3, Trash2,
-  Download, UserCheck, ShieldAlert, RotateCcw, Instagram, MessageCircle, Youtube
+  Download, UserCheck, ShieldAlert, RotateCcw, Instagram, MessageCircle, Youtube,
+  User, BarChart3
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
 
@@ -17,10 +18,64 @@ const SUBSCRIPTION_PLANS = [
   { id: 'PLAN_3M', label: '3 Months', months: 3, days: 90, price: 399, badge: 'Starter' },
   { id: 'PLAN_6M', label: '6 Months', months: 6, days: 180, price: 699, badge: 'Save ₹99' },
   { id: 'PLAN_12M', label: '12 Months', months: 12, days: 365, price: 1199, badge: 'Best Value' },
-  { id: 'STAND_ONLY', label: 'Stand Only + 3M', months: 3, days: 90, price: 799, badge: 'Stand + 3M Service' },
+  { id: 'STAND_ONLY', label: 'New Stand + 3M', months: 3, days: 90, price: 799, badge: 'Hardware + 3M' },
 ];
 
+const RENEWAL_ONLY_PLANS = SUBSCRIPTION_PLANS.filter((p) => p.id !== 'STAND_ONLY');
+const HARDWARE_STAND_PLAN = SUBSCRIPTION_PLANS.find((p) => p.id === 'STAND_ONLY');
+
 const BUNDLE_2PC_PRICE = 1499;
+
+// Fixed social URL base prefixes so owners/admins only enter handle or 10-digit mobile number
+const SOCIAL_PREFIXES = {
+  instagram: 'https://www.instagram.com/',
+  whatsapp: 'https://wa.me/91',
+  youtube: 'https://www.youtube.com/@',
+};
+
+function extractSocialHandle(fullUrl, platform) {
+  const raw = (fullUrl || '').trim();
+  if (!raw) return '';
+  if (platform === 'instagram') {
+    return raw
+      .replace(/^https?:\/\/(www\.)?instagram\.com\//i, '')
+      .replace(/^@+/, '')
+      .replace(/\/+$/, '');
+  }
+  if (platform === 'whatsapp') {
+    const digits = raw
+      .replace(/^https?:\/\/(wa\.me|api\.whatsapp\.com\/send\?phone=)\/?/i, '')
+      .replace(/\D/g, '');
+    return digits.length === 12 && digits.startsWith('91') ? digits.slice(2) : digits.slice(-10);
+  }
+  if (platform === 'youtube') {
+    return raw
+      .replace(/^https?:\/\/(www\.)?youtube\.com\/@?/i, '')
+      .replace(/^https?:\/\/youtu\.be\//i, '')
+      .replace(/^@+/, '')
+      .replace(/\/+$/, '');
+  }
+  return raw;
+}
+
+function buildSocialUrlFromHandle(inputVal, platform) {
+  const clean = (inputVal || '').trim();
+  if (!clean) return '';
+  if (platform === 'instagram') {
+    const handle = extractSocialHandle(clean, 'instagram').replace(/[^A-Za-z0-9_.\-/?=&%#]/g, '');
+    return handle ? `${SOCIAL_PREFIXES.instagram}${handle}` : '';
+  }
+  if (platform === 'whatsapp') {
+    const tenDigits = extractSocialHandle(clean, 'whatsapp').replace(/\D/g, '');
+    if (tenDigits.length !== 10) return 'INVALID_WA_10_DIGITS';
+    return `${SOCIAL_PREFIXES.whatsapp}${tenDigits}`;
+  }
+  if (platform === 'youtube') {
+    const channel = extractSocialHandle(clean, 'youtube').replace(/[^A-Za-z0-9_.\-/?=&%#]/g, '');
+    return channel ? `${SOCIAL_PREFIXES.youtube}${channel}` : '';
+  }
+  return '';
+}
 
 // Strict HTTPS domain allowlist sanitizer for social links (blocks javascript:, data:, http:, and spoofed hosts)
 function sanitizeSocialUrl(rawUrl, platform) {
@@ -141,9 +196,13 @@ export default function App() {
 
   const navigate = (target, slug = '') => {
     const nextUrl = target === 'rate' ? `/r/${encodeURIComponent(slug)}` : target === 'dashboard' ? '/dashboard' : '/';
-    window.history.pushState({}, '', nextUrl);
+    if (window.location.pathname !== nextUrl) {
+      window.history.pushState({}, '', nextUrl);
+    }
     setStandParam(slug);
     setRoute(target);
+    setLegalModal(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleLogout = async () => {
@@ -163,12 +222,19 @@ export default function App() {
 
       <header className="sticky top-0 z-40 border-b border-white/15 bg-stone-950/[0.88] backdrop-blur-2xl text-white">
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
-          <button onClick={() => navigate('home')} className="flex items-center gap-2.5 text-left">
-            <div className="w-9 h-9 rounded-xl bg-amber-400 text-stone-950 flex items-center justify-center shadow-md">
+          <button
+            type="button"
+            onClick={() => navigate('home')}
+            title="Go to FeedbackPulse101 Home"
+            className="flex items-center gap-2.5 text-left group cursor-pointer focus:outline-none"
+          >
+            <div className="w-9 h-9 rounded-xl bg-amber-400 group-hover:bg-amber-300 text-stone-950 flex items-center justify-center shadow-md transition">
               <QrCode className="w-5 h-5" />
             </div>
             <div>
-              <span className="font-extrabold tracking-tight text-base block leading-none text-white">FeedbackPulse101</span>
+              <span className="font-extrabold tracking-tight text-base block leading-none text-white group-hover:text-amber-300 transition">
+                FeedbackPulse101
+              </span>
               <span className={`text-[11px] font-medium ${THEME.muted}`}>Smart QR &amp; NFC Reputation</span>
             </div>
           </button>
@@ -176,10 +242,15 @@ export default function App() {
           <div className="flex items-center gap-2.5">
             {session ? (
               <>
-                <button onClick={() => navigate('dashboard')} className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm ${THEME.primaryBtn}`}>
+                <button
+                  type="button"
+                  onClick={() => navigate('dashboard')}
+                  className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm ${THEME.primaryBtn}`}
+                >
                   Dashboard
                 </button>
                 <button
+                  type="button"
                   onClick={handleLogout}
                   title="Sign Out All Devices"
                   className="p-2 rounded-xl border border-white/25 bg-stone-900 text-white hover:bg-stone-800"
@@ -188,7 +259,11 @@ export default function App() {
                 </button>
               </>
             ) : (
-              <button onClick={() => navigate('dashboard')} className={`px-4 py-2 rounded-xl text-sm ${THEME.primaryBtn}`}>
+              <button
+                type="button"
+                onClick={() => navigate('dashboard')}
+                className={`px-4 py-2 rounded-xl text-sm ${THEME.primaryBtn}`}
+              >
                 Owner Sign In
               </button>
             )}
@@ -233,14 +308,78 @@ export default function App() {
         </div>
       )}
 
-      <footer className="relative z-10 border-t border-white/15 bg-stone-950/[0.88] backdrop-blur-2xl py-7 px-4 text-center text-xs text-stone-200 space-y-2.5">
-        <div className="flex flex-wrap justify-center gap-6 font-semibold">
-          <button onClick={() => setLegalModal('terms')} className="hover:text-amber-300 transition">Terms &amp; Conditions</button>
-          <button onClick={() => setLegalModal('privacy')} className="hover:text-amber-300 transition">Privacy Policy &amp; Sub-Processors (DPDP 2023)</button>
-          <button onClick={() => setLegalModal('refund')} className="hover:text-amber-300 transition">Refund &amp; Cancellation</button>
-          <button onClick={() => setLegalModal('contact')} className="hover:text-amber-300 transition">Contact &amp; Grievance</button>
+      {/* Professional Structured Footer with Sales, Support, Grievance & Compliance */}
+      <footer className="relative z-10 border-t border-white/15 bg-stone-950/[0.92] backdrop-blur-2xl text-stone-200">
+        <div className="max-w-6xl mx-auto px-4 py-10 space-y-8">
+          <div className="grid sm:grid-cols-3 gap-8 text-xs">
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => navigate('home')}
+                className="flex items-center gap-2 text-left"
+              >
+                <div className="w-7 h-7 rounded-lg bg-amber-400 text-stone-950 flex items-center justify-center">
+                  <QrCode className="w-4 h-4" />
+                </div>
+                <span className="font-extrabold text-sm text-white">FeedbackPulse101</span>
+              </button>
+              <p className="text-stone-300 leading-relaxed">
+                Smart QR &amp; NFC Reputation Management for Restaurants, Retail Stores &amp; Clinics. MSME Registered Enterprise • Bhopal / Raisen, MP, India.
+              </p>
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 text-[10px] font-bold">
+                  DPDP Act 2023 Compliant
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full bg-amber-400/15 border border-amber-300/30 text-amber-200 text-[10px] font-bold">
+                  SSL &amp; RLS Protected
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <h4 className="font-extrabold text-white uppercase tracking-wider text-[11px]">Sales, Support &amp; Grievance</h4>
+              <p className="text-stone-300">
+                <strong className="text-white">Phone / WhatsApp:</strong>{' '}
+                <a href="tel:+918827379677" className="text-amber-300 hover:underline font-bold">+91 8827379677</a>
+              </p>
+              <p className="text-stone-300">
+                <strong className="text-white">New Stand Orders &amp; Sales:</strong>{' '}
+                <a href="mailto:sales@feedbackpulse101.in" className="text-amber-300 hover:underline">sales@feedbackpulse101.in</a>
+              </p>
+              <p className="text-stone-300">
+                <strong className="text-white">Technical Support:</strong>{' '}
+                <a href="mailto:support@feedbackpulse101.in" className="text-amber-300 hover:underline">support@feedbackpulse101.in</a>
+              </p>
+              <p className="text-stone-300">
+                <strong className="text-white">DPDP Grievance Officer:</strong>{' '}
+                <a href="mailto:grievance@feedbackpulse101.in" className="text-amber-300 hover:underline">grievance@feedbackpulse101.in</a>
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <h4 className="font-extrabold text-white uppercase tracking-wider text-[11px]">Policies &amp; Legal</h4>
+              <div className="flex flex-col items-start gap-1.5 font-semibold text-stone-300">
+                <button type="button" onClick={() => setLegalModal('terms')} className="hover:text-amber-300 transition">
+                  Terms &amp; Conditions
+                </button>
+                <button type="button" onClick={() => setLegalModal('privacy')} className="hover:text-amber-300 transition">
+                  Privacy Policy &amp; Sub-Processors (DPDP 2023)
+                </button>
+                <button type="button" onClick={() => setLegalModal('refund')} className="hover:text-amber-300 transition">
+                  Refund &amp; Cancellation Policy
+                </button>
+                <button type="button" onClick={() => setLegalModal('contact')} className="hover:text-amber-300 transition">
+                  Contact &amp; Grievance Redressal
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-5 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-stone-400">
+            <span>© {new Date().getFullYear()} FeedbackPulse101. All rights reserved.</span>
+            <span>Zero Ad Trackers • 15-Day Account Recovery • Automated 15-Day Non-PII Owner Reports</span>
+          </div>
         </div>
-        <p>FeedbackPulse101 • MSME Registered Enterprise • Support: +91 8827379677 • support@feedbackpulse101.in • Zero Ad Trackers • 15-Day Account Recovery • SSL &amp; RLS Protected</p>
       </footer>
 
       {legalModal && <LegalModal type={legalModal} onClose={() => setLegalModal(null)} />}
@@ -1432,9 +1571,9 @@ function SuperAdminDashboard({ session }) {
   const [locationLabel, setLocationLabel] = useState('');
   const [bundleName, setBundleName] = useState('');
   const [placeId, setPlaceId] = useState('');
-  const [instagramUrl, setInstagramUrl] = useState('');
-  const [whatsappUrl, setWhatsappUrl] = useState('');
-  const [youtubeUrl, setYoutubeUrl] = useState('');
+  const [instagramHandle, setInstagramHandle] = useState('');
+  const [whatsappNumber, setWhatsappNumber] = useState('');
+  const [youtubeHandle, setYoutubeHandle] = useState('');
   const [payMethod, setPayMethod] = useState('CASH');
   const [selectedPlanId, setSelectedPlanId] = useState('PLAN_3M');
   const [selectedForBundle, setSelectedForBundle] = useState([]);
@@ -1449,12 +1588,26 @@ function SuperAdminDashboard({ session }) {
     location_label: '',
     bundle_name: '',
     google_review_url: '',
-    instagram_url: '',
-    whatsapp_url: '',
-    youtube_url: '',
+    instagram_handle: '',
+    whatsapp_number: '',
+    youtube_handle: '',
     plan_type: 'PLAN_3M',
     is_active: true,
   });
+
+  const sendActivationEmailReceipt = async (payload) => {
+    try {
+      const { data: { session: adminSess } } = await supabase.auth.getSession();
+      await fetch('/api/automated-emails', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminSess?.access_token || ''}`,
+        },
+        body: JSON.stringify({ mode: 'ACTIVATION_RECEIPT', ...payload }),
+      });
+    } catch {}
+  };
 
   const loadAllStands = async () => {
     await supabase.rpc('purge_expired_15d_deletions');
@@ -1504,25 +1657,33 @@ function SuperAdminDashboard({ session }) {
       ? placeId.trim()
       : `https://search.google.com/local/writereview?placeid=${placeId.trim()}`;
 
-    const cleanIg = sanitizeSocialUrl(instagramUrl, 'instagram');
-    const cleanWa = sanitizeSocialUrl(whatsappUrl, 'whatsapp');
-    const cleanYt = sanitizeSocialUrl(youtubeUrl, 'youtube');
+    const builtIg = buildSocialUrlFromHandle(instagramHandle, 'instagram');
+    const builtWa = buildSocialUrlFromHandle(whatsappNumber, 'whatsapp');
+    const builtYt = buildSocialUrlFromHandle(youtubeHandle, 'youtube');
 
-    if ((instagramUrl.trim() && !cleanIg) || (whatsappUrl.trim() && !cleanWa) || (youtubeUrl.trim() && !cleanYt)) {
-      setMsg('Security Error: Social links must use valid https://instagram.com, https://wa.me, or https://youtube.com URLs.');
+    if (builtWa === 'INVALID_WA_10_DIGITS') {
+      setMsg('WhatsApp Error: Enter a valid 10-digit Indian mobile number (automatically prefixed with +91).');
       return;
     }
+
+    const cleanIg = sanitizeSocialUrl(builtIg, 'instagram');
+    const cleanWa = sanitizeSocialUrl(builtWa, 'whatsapp');
+    const cleanYt = sanitizeSocialUrl(builtYt, 'youtube');
 
     const expiryIso =
       planObj.days > 0
         ? new Date(Date.now() + planObj.days * 24 * 60 * 60 * 1000).toISOString()
         : null;
 
+    const cleanOwner = ownerEmail.trim().toLowerCase();
+    const cleanSlug = slug.trim().toUpperCase();
+    const cleanBiz = bizName.trim();
+
     const { error } = await supabase.from('qr_stands').insert({
       owner_id: session.user.id,
-      owner_email: ownerEmail.trim().toLowerCase(),
-      business_name: bizName.trim(),
-      stand_slug: slug.trim().toUpperCase(),
+      owner_email: cleanOwner,
+      business_name: cleanBiz,
+      stand_slug: cleanSlug,
       location_label: locationLabel.trim() || 'Main Counter',
       bundle_name: bundleName.trim() || null,
       google_review_url: reviewUrl,
@@ -1538,8 +1699,17 @@ function SuperAdminDashboard({ session }) {
 
     if (error) setMsg(`Error: ${error.message}`);
     else {
-      setMsg(`Stand ${slug.toUpperCase()} (${planObj.label} — ₹${planObj.price}) assigned to ${ownerEmail}!`);
-      setSlug(''); setLocationLabel(''); setInstagramUrl(''); setWhatsappUrl(''); setYoutubeUrl('');
+      setMsg(`Stand ${cleanSlug} (${planObj.label} — ₹${planObj.price}) assigned to ${cleanOwner}!`);
+      sendActivationEmailReceipt({
+        ownerEmail: cleanOwner,
+        standSlug: cleanSlug,
+        businessName: cleanBiz,
+        planLabel: planObj.label,
+        planAmount: planObj.price,
+        paymentMethod: payMethod,
+        expiresAt: expiryIso,
+      });
+      setSlug(''); setLocationLabel(''); setInstagramHandle(''); setWhatsappNumber(''); setYoutubeHandle('');
       loadAllStands();
     }
   };
@@ -1553,9 +1723,9 @@ function SuperAdminDashboard({ session }) {
       location_label: s.location_label || '',
       bundle_name: s.bundle_name || '',
       google_review_url: s.google_review_url || '',
-      instagram_url: s.instagram_url || '',
-      whatsapp_url: s.whatsapp_url || '',
-      youtube_url: s.youtube_url || '',
+      instagram_handle: extractSocialHandle(s.instagram_url, 'instagram'),
+      whatsapp_number: extractSocialHandle(s.whatsapp_url, 'whatsapp'),
+      youtube_handle: extractSocialHandle(s.youtube_url, 'youtube'),
       plan_type: s.plan_type || 'PLAN_3M',
       is_active: s.is_active !== false,
     });
@@ -1569,14 +1739,18 @@ function SuperAdminDashboard({ session }) {
       ? editForm.google_review_url.trim()
       : `https://search.google.com/local/writereview?placeid=${editForm.google_review_url.trim()}`;
 
-    const cleanIg = sanitizeSocialUrl(editForm.instagram_url, 'instagram');
-    const cleanWa = sanitizeSocialUrl(editForm.whatsapp_url, 'whatsapp');
-    const cleanYt = sanitizeSocialUrl(editForm.youtube_url, 'youtube');
+    const builtIg = buildSocialUrlFromHandle(editForm.instagram_handle, 'instagram');
+    const builtWa = buildSocialUrlFromHandle(editForm.whatsapp_number, 'whatsapp');
+    const builtYt = buildSocialUrlFromHandle(editForm.youtube_handle, 'youtube');
 
-    if ((editForm.instagram_url.trim() && !cleanIg) || (editForm.whatsapp_url.trim() && !cleanWa) || (editForm.youtube_url.trim() && !cleanYt)) {
-      setMsg('Security Error: Social links must use valid https://instagram.com, https://wa.me, or https://youtube.com URLs.');
+    if (builtWa === 'INVALID_WA_10_DIGITS') {
+      setMsg('WhatsApp Error: Enter a valid 10-digit Indian mobile number.');
       return;
     }
+
+    const cleanIg = sanitizeSocialUrl(builtIg, 'instagram');
+    const cleanWa = sanitizeSocialUrl(builtWa, 'whatsapp');
+    const cleanYt = sanitizeSocialUrl(builtYt, 'youtube');
 
     const { error } = await supabase
       .from('qr_stands')
@@ -1634,9 +1808,27 @@ function SuperAdminDashboard({ session }) {
       : null;
     await supabase
       .from('qr_stands')
-      .update({ payment_status: 'ACTIVE', is_active: true, scheduled_delete_at: null, subscription_expires_at: nextExpiry })
+      .update({
+        payment_status: 'ACTIVE',
+        is_active: true,
+        scheduled_delete_at: null,
+        subscription_expires_at: nextExpiry,
+        expiry_reminder_sent_at: null,
+      })
       .eq('id', stand.id);
-    setMsg(`Payment confirmed (₹${stand.plan_amount || planObj.price}) & updated for ${stand.stand_slug}.`);
+    const paidAmount = stand.plan_amount || planObj.price;
+    setMsg(`Payment confirmed (₹${paidAmount}) & updated for ${stand.stand_slug}.`);
+    if (stand.owner_email) {
+      sendActivationEmailReceipt({
+        ownerEmail: stand.owner_email.trim().toLowerCase(),
+        standSlug: stand.stand_slug,
+        businessName: stand.business_name,
+        planLabel: planObj.label,
+        planAmount: paidAmount,
+        paymentMethod: stand.payment_method || 'CASH',
+        expiresAt: nextExpiry,
+      });
+    }
     loadAllStands();
   };
 
@@ -1729,9 +1921,50 @@ function SuperAdminDashboard({ session }) {
           <input type="text" value={locationLabel} onChange={(e) => setLocationLabel(e.target.value)} placeholder="Placement (e.g. Ground Floor / Table 1)" className={THEME.input} />
           <input type="text" value={bundleName} onChange={(e) => setBundleName(e.target.value)} placeholder="Bundle Name (2-Pc ₹1499 optional)" className={THEME.input} />
           <input type="text" required value={placeId} onChange={(e) => setPlaceId(e.target.value)} placeholder="Google Place ID or Review Link" className={THEME.input} />
-          <input type="url" value={instagramUrl} onChange={(e) => setInstagramUrl(e.target.value)} placeholder="Instagram URL (https://instagram.com/...)" className={THEME.input} />
-          <input type="url" value={whatsappUrl} onChange={(e) => setWhatsappUrl(e.target.value)} placeholder="WhatsApp URL (https://wa.me/91...)" className={THEME.input} />
-          <input type="url" value={youtubeUrl} onChange={(e) => setYoutubeUrl(e.target.value)} placeholder="YouTube URL (https://youtube.com/...)" className={THEME.input} />
+
+          {/* Prefixed Instagram Field */}
+          <div className="flex items-center rounded-xl border border-white/25 bg-stone-900 overflow-hidden focus-within:border-amber-400">
+            <span className="px-2.5 py-2.5 text-[11px] font-mono text-pink-300 bg-white/5 border-r border-white/10 shrink-0 select-none">
+              instagram.com/
+            </span>
+            <input
+              type="text"
+              value={instagramHandle}
+              onChange={(e) => setInstagramHandle(e.target.value)}
+              placeholder="username"
+              className="w-full px-2.5 py-2.5 bg-transparent text-white placeholder-stone-400 text-xs focus:outline-none"
+            />
+          </div>
+
+          {/* Prefixed WhatsApp Field (+91 + 10 digits) */}
+          <div className="flex items-center rounded-xl border border-white/25 bg-stone-900 overflow-hidden focus-within:border-amber-400">
+            <span className="px-2.5 py-2.5 text-[11px] font-mono text-emerald-300 bg-white/5 border-r border-white/10 shrink-0 select-none">
+              wa.me/+91
+            </span>
+            <input
+              type="tel"
+              inputMode="numeric"
+              maxLength={10}
+              value={whatsappNumber}
+              onChange={(e) => setWhatsappNumber(e.target.value.replace(/\D/g, '').slice(0, 10))}
+              placeholder="10-digit number"
+              className="w-full px-2.5 py-2.5 bg-transparent text-white placeholder-stone-400 text-xs font-mono focus:outline-none"
+            />
+          </div>
+
+          {/* Prefixed YouTube Field */}
+          <div className="flex items-center rounded-xl border border-white/25 bg-stone-900 overflow-hidden focus-within:border-amber-400">
+            <span className="px-2.5 py-2.5 text-[11px] font-mono text-red-300 bg-white/5 border-r border-white/10 shrink-0 select-none">
+              youtube.com/@
+            </span>
+            <input
+              type="text"
+              value={youtubeHandle}
+              onChange={(e) => setYoutubeHandle(e.target.value)}
+              placeholder="channelname"
+              className="w-full px-2.5 py-2.5 bg-transparent text-white placeholder-stone-400 text-xs focus:outline-none"
+            />
+          </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -1930,16 +2163,51 @@ function SuperAdminDashboard({ session }) {
                 <input type="text" required value={editForm.google_review_url} onChange={(e) => setEditForm({ ...editForm, google_review_url: e.target.value })} className={THEME.input} />
               </div>
               <div className="sm:col-span-2">
-                <label className="block font-bold mb-1 text-white">Instagram URL (Optional — https://instagram.com/...)</label>
-                <input type="url" value={editForm.instagram_url} onChange={(e) => setEditForm({ ...editForm, instagram_url: e.target.value })} placeholder="https://www.instagram.com/yourpage" className={THEME.input} />
+                <label className="block font-bold mb-1 text-white">Instagram Username</label>
+                <div className="flex items-center rounded-xl border border-white/25 bg-stone-900 overflow-hidden focus-within:border-amber-400">
+                  <span className="px-3 py-2.5 text-xs font-mono text-pink-300 bg-white/5 border-r border-white/10 shrink-0 select-none">
+                    https://www.instagram.com/
+                  </span>
+                  <input
+                    type="text"
+                    value={editForm.instagram_handle}
+                    onChange={(e) => setEditForm({ ...editForm, instagram_handle: e.target.value })}
+                    placeholder="yourhandle"
+                    className="w-full px-3 py-2.5 bg-transparent text-white placeholder-stone-400 text-xs focus:outline-none"
+                  />
+                </div>
               </div>
               <div>
-                <label className="block font-bold mb-1 text-white">WhatsApp URL (Optional)</label>
-                <input type="url" value={editForm.whatsapp_url} onChange={(e) => setEditForm({ ...editForm, whatsapp_url: e.target.value })} placeholder="https://wa.me/919876543210" className={THEME.input} />
+                <label className="block font-bold mb-1 text-white">WhatsApp (10-Digit)</label>
+                <div className="flex items-center rounded-xl border border-white/25 bg-stone-900 overflow-hidden focus-within:border-amber-400">
+                  <span className="px-2.5 py-2.5 text-xs font-mono text-emerald-300 bg-white/5 border-r border-white/10 shrink-0 select-none">
+                    https://wa.me/+91
+                  </span>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={editForm.whatsapp_number}
+                    onChange={(e) => setEditForm({ ...editForm, whatsapp_number: e.target.value.replace(/\D/g, '').slice(0, 10) })}
+                    placeholder="8827379677"
+                    className="w-full px-2.5 py-2.5 bg-transparent text-white placeholder-stone-400 text-xs font-mono focus:outline-none"
+                  />
+                </div>
               </div>
               <div>
-                <label className="block font-bold mb-1 text-white">YouTube URL (Optional)</label>
-                <input type="url" value={editForm.youtube_url} onChange={(e) => setEditForm({ ...editForm, youtube_url: e.target.value })} placeholder="https://www.youtube.com/@yourchannel" className={THEME.input} />
+                <label className="block font-bold mb-1 text-white">YouTube Channel</label>
+                <div className="flex items-center rounded-xl border border-white/25 bg-stone-900 overflow-hidden focus-within:border-amber-400">
+                  <span className="px-2.5 py-2.5 text-xs font-mono text-red-300 bg-white/5 border-r border-white/10 shrink-0 select-none">
+                    youtube.com/@
+                  </span>
+                  <input
+                    type="text"
+                    value={editForm.youtube_handle}
+                    onChange={(e) => setEditForm({ ...editForm, youtube_handle: e.target.value })}
+                    placeholder="channelname"
+                    className="w-full px-2.5 py-2.5 bg-transparent text-white placeholder-stone-400 text-xs focus:outline-none"
+                  />
+                </div>
               </div>
               <div>
                 <label className="block font-bold mb-1 text-white">Plan</label>
@@ -1968,7 +2236,7 @@ function SuperAdminDashboard({ session }) {
   );
 }
 
-/* ==================== 5. SHOP OWNER DASHBOARD ==================== */
+/* ==================== 5. SHOP OWNER DASHBOARD (3 STRUCTURED SECTIONS) ==================== */
 function ShopOwnerDashboard({ session, profile, onGoHome }) {
   const [stands, setStands] = useState([]);
   const [logs, setLogs] = useState([]);
@@ -1981,13 +2249,14 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
 
   const [payStand, setPayStand] = useState(null);
   const [selectedPlanId, setSelectedPlanId] = useState('PLAN_3M');
+  const [confirmNewStandNeeded, setConfirmNewStandNeeded] = useState(false);
   const [selectedPayMethod, setSelectedPayMethod] = useState('CASH');
   const [payNotice, setPayNotice] = useState('');
 
   const [socialModalStand, setSocialModalStand] = useState(null);
-  const [ownerIgUrl, setOwnerIgUrl] = useState('');
-  const [ownerWaUrl, setOwnerWaUrl] = useState('');
-  const [ownerYtUrl, setOwnerYtUrl] = useState('');
+  const [ownerIgHandle, setOwnerIgHandle] = useState('');
+  const [ownerWaNumber, setOwnerWaNumber] = useState('');
+  const [ownerYtHandle, setOwnerYtHandle] = useState('');
   const [socialSaveError, setSocialSaveError] = useState('');
 
   const [cancelStand, setCancelStand] = useState(null);
@@ -2038,26 +2307,36 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
       .from('owner_profiles')
       .update({ receive_15d_reports: nextVal })
       .eq('id', session.user.id);
-    setPayNotice(nextVal ? '15-Day Automated Review Emails enabled.' : '15-Day Automated Review Emails paused.');
+    setPayNotice(nextVal ? '15-Day Automated Survey Report Emails enabled.' : '15-Day Automated Survey Report Emails paused.');
   };
 
   const openSocialLinksModal = (s) => {
     setSocialModalStand(s);
-    setOwnerIgUrl(s.instagram_url || '');
-    setOwnerWaUrl(s.whatsapp_url || '');
-    setOwnerYtUrl(s.youtube_url || '');
+    setOwnerIgHandle(extractSocialHandle(s.instagram_url, 'instagram'));
+    setOwnerWaNumber(extractSocialHandle(s.whatsapp_url, 'whatsapp'));
+    setOwnerYtHandle(extractSocialHandle(s.youtube_url, 'youtube'));
     setSocialSaveError('');
   };
 
   const saveOwnerSocialLinks = async (e) => {
     e.preventDefault();
     if (!socialModalStand) return;
-    const cleanIg = sanitizeSocialUrl(ownerIgUrl, 'instagram');
-    const cleanWa = sanitizeSocialUrl(ownerWaUrl, 'whatsapp');
-    const cleanYt = sanitizeSocialUrl(ownerYtUrl, 'youtube');
 
-    if ((ownerIgUrl.trim() && !cleanIg) || (ownerWaUrl.trim() && !cleanWa) || (ownerYtUrl.trim() && !cleanYt)) {
-      setSocialSaveError('Please enter valid HTTPS links (https://instagram.com/..., https://wa.me/..., or https://youtube.com/...).');
+    const builtIg = buildSocialUrlFromHandle(ownerIgHandle, 'instagram');
+    const builtWa = buildSocialUrlFromHandle(ownerWaNumber, 'whatsapp');
+    const builtYt = buildSocialUrlFromHandle(ownerYtHandle, 'youtube');
+
+    if (builtWa === 'INVALID_WA_10_DIGITS') {
+      setSocialSaveError('Please enter a valid 10-digit WhatsApp mobile number (digits only; +91 is added automatically).');
+      return;
+    }
+
+    const cleanIg = sanitizeSocialUrl(builtIg, 'instagram');
+    const cleanWa = sanitizeSocialUrl(builtWa, 'whatsapp');
+    const cleanYt = sanitizeSocialUrl(builtYt, 'youtube');
+
+    if ((ownerIgHandle.trim() && !cleanIg) || (ownerWaNumber.trim() && !cleanWa) || (ownerYtHandle.trim() && !cleanYt)) {
+      setSocialSaveError('Invalid characters detected in social media handle. Please enter only your username/channel or 10-digit number.');
       return;
     }
 
@@ -2073,7 +2352,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
     if (error) {
       setSocialSaveError(error.message);
     } else {
-      setPayNotice(`Updated Instagram, WhatsApp & YouTube links for ${socialModalStand.stand_slug}.`);
+      setPayNotice(`Saved Instagram, WhatsApp & YouTube buttons for ${socialModalStand.stand_slug}.`);
       setSocialModalStand(null);
       loadOwnerData();
     }
@@ -2162,9 +2441,9 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
     ? stands
     : stands.filter((s) => s.bundle_name === activeBundleFilter);
 
-  const selectedPlanObj = SUBSCRIPTION_PLANS.find((p) => p.id === selectedPlanId) || SUBSCRIPTION_PLANS[0];
+  const selectedPlanObj = SUBSCRIPTION_PLANS.find((p) => p.id === selectedPlanId) || RENEWAL_ONLY_PLANS[0];
 
-  // Last 15-day analytics calculations (declared above return)
+  // Last 15-day analytics calculations (above return)
   const fifteenDaysAgoMs = Date.now() - 15 * 24 * 60 * 60 * 1000;
   const recent15dLogs = logs.filter((l) => {
     const isWithin15d = new Date(l.created_at).getTime() >= fifteenDaysAgoMs;
@@ -2175,6 +2454,9 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
   const pos15d = recent15dLogs.filter((l) => l.rating_score >= 8).length;
   const priv15d = recent15dLogs.length - pos15d;
   const posAngle = recent15dLogs.length > 0 ? Math.round((pos15d / recent15dLogs.length) * 360) : 180;
+  const avgStars15d = recent15dLogs.length > 0
+    ? (recent15dLogs.reduce((sum, l) => sum + Number(l.rating_score || 0), 0) / (recent15dLogs.length * 3)).toFixed(1)
+    : '0.0';
 
   const last15Dates = Array.from({ length: 15 }, (_, idx) => {
     const d = new Date(Date.now() - (14 - idx) * 24 * 60 * 60 * 1000);
@@ -2190,8 +2472,19 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
   });
   const maxDateCount = Math.max(1, ...last15Dates.map((d) => d.total));
 
+  const openRenewalModal = (stand) => {
+    setPayStand(stand);
+    // Never default to STAND_ONLY when renewing an existing stand
+    const defaultPlan = stand.plan_type && stand.plan_type !== 'STAND_ONLY' ? stand.plan_type : 'PLAN_3M';
+    setSelectedPlanId(defaultPlan);
+    setConfirmNewStandNeeded(false);
+    setSelectedPayMethod('CASH');
+  };
+
   const submitIndividualPayment = async () => {
     if (!payStand) return;
+    if (selectedPlanObj.id === 'STAND_ONLY' && !confirmNewStandNeeded) return;
+
     await supabase
       .from('qr_stands')
       .update({
@@ -2202,7 +2495,9 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
       })
       .eq('id', payStand.id);
     setPayNotice(
-      selectedPayMethod === 'CASH'
+      selectedPlanObj.id === 'STAND_ONLY'
+        ? `New Physical Stand + 3M Service (₹${selectedPlanObj.price}) requested for ${payStand.stand_slug}.`
+        : selectedPayMethod === 'CASH'
         ? `Cash renewal request (${selectedPlanObj.label} — ₹${selectedPlanObj.price}) recorded for ${payStand.stand_slug}.`
         : `UPI renewal (${selectedPlanObj.label} — ₹${selectedPlanObj.price}) submitted for ${payStand.stand_slug}.`
     );
@@ -2252,30 +2547,17 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-8 space-y-8">
-      <div className={`p-6 sm:p-7 flex flex-wrap items-center justify-between gap-4 ${THEME.card}`}>
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white">Shop Owner Dashboard</h1>
-          <p className={`text-xs mt-1 ${THEME.muted}`}>
-            {profile.full_name ? `${profile.full_name} • ` : ''}{session.user.email} • {stands.length} Assigned QR/NFC Stand(s)
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={downloadOwnerData}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition ${THEME.subCard}`}
-          >
-            <Download className={`w-3.5 h-3.5 ${THEME.accentText}`} /> Download My Data
-          </button>
-          <button
-            type="button"
-            onClick={() => { setDeleteAllModal(true); setDelOtpSent(false); setDelOtpCode(''); setDelError(''); }}
-            className={`px-3.5 py-2 rounded-xl text-xs inline-flex items-center gap-1.5 transition ${THEME.dangerBtn}`}
-          >
-            <Trash2 className="w-3.5 h-3.5" /> Delete Account &amp; Data
-          </button>
-        </div>
+      {/* Quick Section Jump Navigation */}
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <a href="#section-account" className={`px-3.5 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 ${THEME.card}`}>
+          <User className="w-3.5 h-3.5 text-amber-300" /> 1. My Account
+        </a>
+        <a href="#section-analytics" className={`px-3.5 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 ${THEME.card}`}>
+          <BarChart3 className="w-3.5 h-3.5 text-amber-300" /> 2. Review Analysis
+        </a>
+        <a href="#section-stands" className={`px-3.5 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 ${THEME.card}`}>
+          <CreditCard className="w-3.5 h-3.5 text-amber-300" /> 3. Payment Plans &amp; QR Stands
+        </a>
       </div>
 
       {expiringSoonStands.length > 0 && (
@@ -2288,10 +2570,10 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
             </div>
           </div>
           <button
-            onClick={() => { setPayStand(expiringSoonStands[0]); setSelectedPlanId('PLAN_3M'); setSelectedPayMethod('CASH'); }}
+            onClick={() => openRenewalModal(expiringSoonStands[0])}
             className="px-4 py-2 rounded-xl bg-stone-950 text-white text-xs font-bold"
           >
-            Renew Now (3 / 6 / 12 Months / Stand Only + 3M)
+            Renew Subscription Now
           </button>
         </div>
       )}
@@ -2303,188 +2585,268 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
         </div>
       )}
 
-      {/* Last 15 Days Pictorial Review Analytics (Pie Chart / Bar Graph Switcher + Date-Wise Breakdown) */}
-      <div className={`p-6 space-y-5 ${THEME.card}`}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="font-extrabold text-lg text-white">Last 15 Days Review Analytics</h2>
+      {/* ==================== SECTION 1: MY ACCOUNT & DATA PRIVACY ==================== */}
+      <section id="section-account" className={`p-6 sm:p-7 space-y-4 ${THEME.card}`}>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <span className={`inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${THEME.badgePill}`}>
+              <User className="w-3 h-3" /> 1. My Account &amp; Privacy
+            </span>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-white">Shop Owner Dashboard</h1>
             <p className={`text-xs ${THEME.muted}`}>
-              Stand-wise &amp; date-wise performance • Auto-emailed every 15 days
+              {profile.full_name ? <strong className="text-white">{profile.full_name} • </strong> : ''}
+              {session.user.email} • {stands.length} Assigned QR/NFC Stand(s)
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={analyticsStandId}
-              onChange={(e) => setAnalyticsStandId(e.target.value)}
-              className={THEME.select}
-            >
-              <option value="ALL">All Stands ({stands.length})</option>
-              {stands.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.business_name} ({s.stand_slug})
-                </option>
-              ))}
-            </select>
-
-            <div className="inline-flex rounded-xl border border-white/20 bg-stone-900 p-1 text-xs font-bold">
-              <button
-                type="button"
-                onClick={() => setChartType('PIE')}
-                className={`px-3 py-1.5 rounded-lg transition ${
-                  chartType === 'PIE' ? 'bg-amber-400 text-stone-950' : 'text-stone-300 hover:text-white'
-                }`}
-              >
-                Pie Chart
-              </button>
-              <button
-                type="button"
-                onClick={() => setChartType('BAR')}
-                className={`px-3 py-1.5 rounded-lg transition ${
-                  chartType === 'BAR' ? 'bg-amber-400 text-stone-950' : 'text-stone-300 hover:text-white'
-                }`}
-              >
-                Bar Graph
-              </button>
-            </div>
-
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={toggle15dEmailPreference}
-              className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
                 receive15dReports
                   ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200'
                   : 'border-white/20 bg-stone-900 text-stone-300'
               }`}
             >
-              15d Email: {receive15dReports ? 'ON' : 'OFF'}
+              15d Report Email: {receive15dReports ? 'ON' : 'OFF'}
+            </button>
+
+            <button
+              type="button"
+              onClick={downloadOwnerData}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition ${THEME.subCard}`}
+            >
+              <Download className={`w-3.5 h-3.5 ${THEME.accentText}`} /> Download My Data
+            </button>
+
+            <button
+              type="button"
+              onClick={() => { setDeleteAllModal(true); setDelOtpSent(false); setDelOtpCode(''); setDelError(''); }}
+              className={`px-3.5 py-2 rounded-xl text-xs inline-flex items-center gap-1.5 transition ${THEME.dangerBtn}`}
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Delete Account &amp; Data
             </button>
           </div>
         </div>
+      </section>
 
-        {chartType === 'PIE' ? (
-          <div className="grid sm:grid-cols-2 gap-6 items-center pt-2">
-            <div className="flex flex-col items-center justify-center gap-3">
-              <div
-                style={{
-                  background:
-                    recent15dLogs.length === 0
-                      ? '#292524'
-                      : `conic-gradient(#10b981 0deg ${posAngle}deg, #f43f5e ${posAngle}deg 360deg)`,
-                }}
-                className="w-44 h-44 rounded-full flex items-center justify-center shadow-inner border border-white/15"
+      {/* ==================== SECTION 2: REVIEW ANALYSIS & FEEDBACK INBOX ==================== */}
+      <section id="section-analytics" className="space-y-4">
+        <div className={`p-6 space-y-5 ${THEME.card}`}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1">
+              <span className={`inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${THEME.badgePill}`}>
+                <BarChart3 className="w-3 h-3" /> 2. Review Analysis
+              </span>
+              <h2 className="font-extrabold text-lg text-white">Last 15 Days Survey &amp; Star Analytics</h2>
+              <p className={`text-xs ${THEME.muted}`}>
+                Average Rating: <strong className="text-amber-300">{avgStars15d} / 5.0 ★</strong> • Stand-wise &amp; date-wise performance
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={analyticsStandId}
+                onChange={(e) => setAnalyticsStandId(e.target.value)}
+                className={THEME.select}
               >
-                <div className="w-28 h-28 rounded-full bg-stone-950 flex flex-col items-center justify-center text-center">
-                  <span className="text-2xl font-extrabold text-white">{recent15dLogs.length}</span>
-                  <span className="text-[10px] uppercase tracking-wider text-stone-300">15d Reviews</span>
+                <option value="ALL">All Stands ({stands.length})</option>
+                {stands.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.business_name} ({s.stand_slug})
+                  </option>
+                ))}
+              </select>
+
+              <div className="inline-flex rounded-xl border border-white/20 bg-stone-900 p-1 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => setChartType('PIE')}
+                  className={`px-3 py-1.5 rounded-lg transition ${
+                    chartType === 'PIE' ? 'bg-amber-400 text-stone-950' : 'text-stone-300 hover:text-white'
+                  }`}
+                >
+                  Pie Chart
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChartType('BAR')}
+                  className={`px-3 py-1.5 rounded-lg transition ${
+                    chartType === 'BAR' ? 'bg-amber-400 text-stone-950' : 'text-stone-300 hover:text-white'
+                  }`}
+                >
+                  Bar Graph
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {chartType === 'PIE' ? (
+            <div className="grid sm:grid-cols-2 gap-6 items-center pt-2">
+              <div className="flex flex-col items-center justify-center gap-3">
+                <div
+                  style={{
+                    background:
+                      recent15dLogs.length === 0
+                        ? '#292524'
+                        : `conic-gradient(#10b981 0deg ${posAngle}deg, #f43f5e ${posAngle}deg 360deg)`,
+                  }}
+                  className="w-44 h-44 rounded-full flex items-center justify-center shadow-inner border border-white/15"
+                >
+                  <div className="w-28 h-28 rounded-full bg-stone-950 flex flex-col items-center justify-center text-center">
+                    <span className="text-2xl font-extrabold text-white">{recent15dLogs.length}</span>
+                    <span className="text-[10px] uppercase tracking-wider text-stone-300">15d Surveys</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-3 text-xs">
+                <div className={`p-3.5 flex items-center justify-between ${THEME.subCard}`}>
+                  <span className="flex items-center gap-2 font-bold text-emerald-300">
+                    <span className="w-3 h-3 rounded-full bg-emerald-500" /> Google-Routed (8–15★)
+                  </span>
+                  <span className="font-extrabold text-white">
+                    {pos15d} ({recent15dLogs.length ? Math.round((pos15d / recent15dLogs.length) * 100) : 0}%)
+                  </span>
+                </div>
+                <div className={`p-3.5 flex items-center justify-between ${THEME.subCard}`}>
+                  <span className="flex items-center gap-2 font-bold text-rose-300">
+                    <span className="w-3 h-3 rounded-full bg-rose-500" /> Private Resolution (&lt;8★)
+                  </span>
+                  <span className="font-extrabold text-white">
+                    {priv15d} ({recent15dLogs.length ? Math.round((priv15d / recent15dLogs.length) * 100) : 0}%)
+                  </span>
                 </div>
               </div>
             </div>
+          ) : (
+            <div className="pt-2 space-y-3">
+              <div className="h-44 flex items-end gap-1.5 sm:gap-2 pt-4 px-2 border-b border-white/15">
+                {last15Dates.map((d) => {
+                  const heightPct = Math.round((d.total / maxDateCount) * 100);
+                  return (
+                    <div key={d.dateKey} className="flex-1 flex flex-col items-center gap-1 h-full justify-end group">
+                      <span className="text-[10px] font-bold text-amber-300">{d.total > 0 ? d.total : ''}</span>
+                      <div
+                        title={`${d.shortDate}: ${d.total} total (${d.positive} Google, ${d.privateCount} Private)`}
+                        style={{ height: `${Math.max(d.total > 0 ? 10 : 3, heightPct)}%` }}
+                        className={`w-full rounded-t-lg transition-all ${
+                          d.total > 0 ? 'bg-amber-400 hover:bg-amber-300' : 'bg-stone-800'
+                        }`}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex justify-between text-[10px] font-mono text-stone-300 px-1">
+                <span>{last15Dates[0]?.shortDate}</span>
+                <span>{last15Dates[7]?.shortDate}</span>
+                <span>{last15Dates[14]?.shortDate}</span>
+              </div>
+            </div>
+          )}
 
-            <div className="space-y-3 text-xs">
-              <div className={`p-3.5 flex items-center justify-between ${THEME.subCard}`}>
-                <span className="flex items-center gap-2 font-bold text-emerald-300">
-                  <span className="w-3 h-3 rounded-full bg-emerald-500" /> Google-Routed (8–15★)
-                </span>
-                <span className="font-extrabold text-white">
-                  {pos15d} ({recent15dLogs.length ? Math.round((pos15d / recent15dLogs.length) * 100) : 0}%)
-                </span>
-              </div>
-              <div className={`p-3.5 flex items-center justify-between ${THEME.subCard}`}>
-                <span className="flex items-center gap-2 font-bold text-rose-300">
-                  <span className="w-3 h-3 rounded-full bg-rose-500" /> Private Resolution (&lt;8★)
-                </span>
-                <span className="font-extrabold text-white">
-                  {priv15d} ({recent15dLogs.length ? Math.round((priv15d / recent15dLogs.length) * 100) : 0}%)
-                </span>
-              </div>
-            </div>
+          <div className="grid sm:grid-cols-3 gap-2.5 pt-2 border-t border-white/15 text-xs">
+            {stands.map((s) => {
+              const sCount = logs.filter((l) => l.stand_id === s.id && new Date(l.created_at).getTime() >= fifteenDaysAgoMs).length;
+              return (
+                <div key={s.id} className={`p-3 flex items-center justify-between ${THEME.subCard}`}>
+                  <span className="font-bold text-white truncate">
+                    {s.business_name} <span className="text-amber-300 font-mono">({s.stand_slug})</span>
+                  </span>
+                  <span className="font-extrabold text-emerald-300 shrink-0">{sCount} / 15d</span>
+                </div>
+              );
+            })}
           </div>
-        ) : (
-          <div className="pt-2 space-y-3">
-            <div className="h-44 flex items-end gap-1.5 sm:gap-2 pt-4 px-2 border-b border-white/15">
-              {last15Dates.map((d) => {
-                const heightPct = Math.round((d.total / maxDateCount) * 100);
-                return (
-                  <div key={d.dateKey} className="flex-1 flex flex-col items-center gap-1 h-full justify-end group">
-                    <span className="text-[10px] font-bold text-amber-300">{d.total > 0 ? d.total : ''}</span>
-                    <div
-                      title={`${d.shortDate}: ${d.total} total (${d.positive} Google, ${d.privateCount} Private)`}
-                      style={{ height: `${Math.max(d.total > 0 ? 10 : 3, heightPct)}%` }}
-                      className={`w-full rounded-t-lg transition-all ${
-                        d.total > 0 ? 'bg-amber-400 hover:bg-amber-300' : 'bg-stone-800'
-                      }`}
-                    />
+        </div>
+
+        {/* Private Feedback Ledger */}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-bold text-base text-white drop-shadow">Customer Feedback Inbox ({logs.length})</h3>
+            <span className="text-[11px] text-stone-200 font-medium">Auto-retention policy: non-essential feedback auto-purges after 365 days</span>
+          </div>
+          <div className={`divide-y divide-white/15 ${THEME.card}`}>
+            {logs.length === 0 && <p className={`p-6 text-xs ${THEME.muted}`}>No guest ratings recorded yet.</p>}
+            {logs.map((l) => (
+              <div key={l.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
+                      l.rating_score >= 8
+                        ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40'
+                        : 'bg-rose-500/25 text-rose-200 border border-rose-400/40'
+                    }`}>
+                      Score: {l.rating_score}/15
+                    </span>
+                    <span className={`text-xs ${THEME.muted}`}>{new Date(l.created_at).toLocaleString('en-IN')}</span>
                   </div>
-                );
-              })}
+                  <p className="text-sm mt-1 text-white">{l.feedback_text || 'Rated without written note'}</p>
+                  {l.customer_contact && <p className={`text-xs font-bold mt-0.5 ${THEME.accentText}`}>Guest Contact: {l.customer_contact}</p>}
+                </div>
+                <span className={`text-xs font-bold ${THEME.muted}`}>{l.routed_to_google ? 'Routed to Google' : 'Private Resolution'}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ==================== SECTION 3: PAYMENT PLANS & QR STANDS ==================== */}
+      <section id="section-stands" className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className={`inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${THEME.badgePill}`}>
+              <CreditCard className="w-3 h-3" /> 3. Payment Plans &amp; QR Stands
+            </span>
+            <h2 className="font-extrabold text-lg text-white drop-shadow mt-1">
+              Your QR &amp; NFC Stands ({visibleStands.length})
+            </h2>
+          </div>
+        </div>
+
+        {bundleNames.length > 0 && (
+          <div className={`p-4 space-y-3 ${THEME.card}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-white flex items-center gap-1">
+                  <Layers className="w-3.5 h-3.5 text-amber-300" /> QR Bundles (2-Piece Pack ₹{BUNDLE_2PC_PRICE}):
+                </span>
+                <button
+                  onClick={() => setActiveBundleFilter('ALL')}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold ${activeBundleFilter === 'ALL' ? THEME.primaryBtn : 'bg-stone-900 border border-white/20 text-white'}`}
+                >
+                  All Stands ({stands.length})
+                </button>
+                {bundleNames.map((b) => (
+                  <button
+                    key={b}
+                    onClick={() => setActiveBundleFilter(b)}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold ${activeBundleFilter === b ? THEME.primaryBtn : 'bg-stone-900 border border-white/20 text-white'}`}
+                  >
+                    {b} ({stands.filter((s) => s.bundle_name === b).length} Stands — ₹{BUNDLE_2PC_PRICE})
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="flex justify-between text-[10px] font-mono text-stone-300 px-1">
-              <span>{last15Dates[0]?.shortDate}</span>
-              <span>{last15Dates[7]?.shortDate}</span>
-              <span>{last15Dates[14]?.shortDate}</span>
-            </div>
+
+            {activeBundleFilter !== 'ALL' && (
+              <div className="p-3 rounded-xl bg-amber-400/15 border border-amber-300/30 text-xs text-amber-100 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Showing all <strong>{visibleStands.length}</strong> stands included in bundle <strong>{activeBundleFilter}</strong> (2-Piece Bundle Price: <strong>₹{BUNDLE_2PC_PRICE}</strong>)
+                </span>
+                <span className="font-mono font-bold">
+                  {visibleStands.map((s) => s.stand_slug).join(' + ')}
+                </span>
+              </div>
+            )}
           </div>
         )}
 
-        <div className="grid sm:grid-cols-3 gap-2.5 pt-2 border-t border-white/15 text-xs">
-          {stands.map((s) => {
-            const sCount = logs.filter((l) => l.stand_id === s.id && new Date(l.created_at).getTime() >= fifteenDaysAgoMs).length;
-            return (
-              <div key={s.id} className={`p-3 flex items-center justify-between ${THEME.subCard}`}>
-                <span className="font-bold text-white truncate">
-                  {s.business_name} <span className="text-amber-300 font-mono">({s.stand_slug})</span>
-                </span>
-                <span className="font-extrabold text-emerald-300 shrink-0">{sCount} / 15d</span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {bundleNames.length > 0 && (
-        <div className={`p-4 space-y-3 ${THEME.card}`}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-bold text-white flex items-center gap-1">
-                <Layers className="w-3.5 h-3.5 text-amber-300" /> QR Bundles (2-Piece Pack ₹{BUNDLE_2PC_PRICE}):
-              </span>
-              <button
-                onClick={() => setActiveBundleFilter('ALL')}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold ${activeBundleFilter === 'ALL' ? THEME.primaryBtn : 'bg-stone-900 border border-white/20 text-white'}`}
-              >
-                All Stands ({stands.length})
-              </button>
-              {bundleNames.map((b) => (
-                <button
-                  key={b}
-                  onClick={() => setActiveBundleFilter(b)}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold ${activeBundleFilter === b ? THEME.primaryBtn : 'bg-stone-900 border border-white/20 text-white'}`}
-                >
-                  {b} ({stands.filter((s) => s.bundle_name === b).length} Stands — ₹{BUNDLE_2PC_PRICE})
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {activeBundleFilter !== 'ALL' && (
-            <div className="p-3 rounded-xl bg-amber-400/15 border border-amber-300/30 text-xs text-amber-100 flex flex-wrap items-center justify-between gap-2">
-              <span>
-                Showing all <strong>{visibleStands.length}</strong> stands included in bundle <strong>{activeBundleFilter}</strong> (2-Piece Bundle Price: <strong>₹{BUNDLE_2PC_PRICE}</strong>)
-              </span>
-              <span className="font-mono font-bold">
-                {visibleStands.map((s) => s.stand_slug).join(' + ')}
-              </span>
-            </div>
-          )}
-        </div>
-      )}
-
-      <div className="space-y-3">
-        <h2 className="font-bold text-lg text-white drop-shadow">Your QR &amp; NFC Stands ({visibleStands.length})</h2>
         {visibleStands.length === 0 ? (
           <div className={`p-8 text-center text-sm ${THEME.card}`}>
-            No QR stands are linked to <strong className="text-white">{session.user.email}</strong> yet. Contact support@feedbackpulse101.in or +91 8827379677 to link your stand.
+            No QR stands are linked to <strong className="text-white">{session.user.email}</strong> yet. Contact sales@feedbackpulse101.in or +91 8827379677 to order or link your stand.
           </div>
         ) : (
           <div className="grid md:grid-cols-2 gap-5">
@@ -2492,6 +2854,9 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
               const daysLeft = getDaysLeft(s.subscription_expires_at);
               const shareUrl = `${window.location.origin}/r/${s.stand_slug}`;
               const currentPlan = SUBSCRIPTION_PLANS.find((p) => p.id === s.plan_type) || SUBSCRIPTION_PLANS[0];
+              const expiryDateLabel = s.subscription_expires_at
+                ? new Date(s.subscription_expires_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+                : 'Active';
               return (
                 <div key={s.id} className={`p-6 space-y-4 ${THEME.card}`}>
                   <div className="flex items-start justify-between gap-2">
@@ -2504,7 +2869,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
                         Placement: <strong className="text-white">{s.location_label || 'Main Counter'}</strong> • Serial: <span className={`font-mono font-bold ${THEME.accentText}`}>{s.stand_slug}</span>
                       </p>
                       <p className={`text-[11px] mt-0.5 ${THEME.muted}`}>
-                        Current Plan: <strong className="text-white">{currentPlan.label} (₹{s.plan_amount || currentPlan.price})</strong> • Status: <strong className="text-white">{s.payment_status}</strong>
+                        Current Plan: <strong className="text-white">{currentPlan.label} (₹{s.plan_amount || currentPlan.price})</strong> • Valid Until: <strong className="text-white">{expiryDateLabel}</strong>
                       </p>
                       {s.bundle_name && (
                         <span className={`inline-flex items-center gap-1 mt-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${THEME.subCard}`}>
@@ -2513,7 +2878,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
                       )}
                     </div>
 
-                    <span className={`text-xs font-bold px-3 py-1 rounded-full ${
+                    <span className={`text-xs font-bold px-3 py-1 rounded-full shrink-0 ${
                       !s.is_active
                         ? 'bg-rose-500/25 text-rose-200 border border-rose-400/40'
                         : daysLeft <= 7
@@ -2542,7 +2907,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/15">
                     <button
-                      onClick={() => { setPayStand(s); setSelectedPlanId(s.plan_type || 'PLAN_3M'); setSelectedPayMethod('CASH'); }}
+                      onClick={() => openRenewalModal(s)}
                       className={`flex-1 py-2.5 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 ${THEME.primaryBtn}`}
                     >
                       <CreditCard className="w-3.5 h-3.5" />
@@ -2571,56 +2936,27 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
             })}
           </div>
         )}
-      </div>
+      </section>
 
-      {/* Private Feedback Ledger */}
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-bold text-lg text-white drop-shadow">Customer Feedback Inbox ({logs.length})</h2>
-          <span className="text-[11px] text-stone-200 font-medium">Auto-retention policy: non-essential feedback auto-purges after 365 days</span>
-        </div>
-        <div className={`divide-y divide-white/15 ${THEME.card}`}>
-          {logs.length === 0 && <p className={`p-6 text-xs ${THEME.muted}`}>No guest ratings recorded yet.</p>}
-          {logs.map((l) => (
-            <div key={l.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
-                    l.rating_score >= 8
-                      ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40'
-                      : 'bg-rose-500/25 text-rose-200 border border-rose-400/40'
-                  }`}>
-                    Score: {l.rating_score}/15
-                  </span>
-                  <span className={`text-xs ${THEME.muted}`}>{new Date(l.created_at).toLocaleString('en-IN')}</span>
-                </div>
-                <p className="text-sm mt-1 text-white">{l.feedback_text || 'Rated without written note'}</p>
-                {l.customer_contact && <p className={`text-xs font-bold mt-0.5 ${THEME.accentText}`}>Guest Contact: {l.customer_contact}</p>}
-              </div>
-              <span className={`text-xs font-bold ${THEME.muted}`}>{l.routed_to_google ? 'Routed to Google' : 'Private Resolution'}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* MODAL 1: 4 Plan Options (3M / 6M / 12M / Stand Only + 3M) + 2-Piece Bundle Info */}
+      {/* MODAL 1: Subscription Renewal (Defaults to Renewal Plans; asks confirmation if New Stand + 3M is selected) */}
       {payStand && (
         <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className={`max-w-lg w-full p-6 space-y-4 ${THEME.card}`}>
+          <div className={`max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 ${THEME.card}`}>
             <div className="flex justify-between items-center">
-              <h3 className="font-extrabold text-base text-white">Subscription Plans — {payStand.stand_slug}</h3>
+              <h3 className="font-extrabold text-base text-white">Renew Subscription — {payStand.stand_slug}</h3>
               <button onClick={() => setPayStand(null)} className="p-1 rounded-lg hover:bg-white/15"><X className="w-5 h-5" /></button>
             </div>
             <p className={`text-xs ${THEME.muted}`}>
-              Location: <strong className="text-white">{payStand.location_label || 'Main'}</strong> • Time Left: <strong className="text-white">{getDaysLeft(payStand.subscription_expires_at)} days</strong>. Choose a plan:
+              Location: <strong className="text-white">{payStand.location_label || 'Main'}</strong> • Time Left for Next Renewal: <strong className="text-amber-300">{getDaysLeft(payStand.subscription_expires_at)} days</strong>. Select a software renewal plan:
             </p>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              {SUBSCRIPTION_PLANS.map((plan) => (
+            {/* Primary Software Renewal Plans (3M / 6M / 12M) */}
+            <div className="grid grid-cols-3 gap-2.5">
+              {RENEWAL_ONLY_PLANS.map((plan) => (
                 <button
                   key={plan.id}
                   type="button"
-                  onClick={() => setSelectedPlanId(plan.id)}
+                  onClick={() => { setSelectedPlanId(plan.id); setConfirmNewStandNeeded(false); }}
                   className={`p-3 rounded-2xl border text-left space-y-1 transition ${
                     selectedPlanId === plan.id
                       ? 'border-amber-300 bg-amber-400/25 ring-1 ring-amber-300'
@@ -2630,12 +2966,52 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
                   <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${THEME.badgePill}`}>{plan.badge}</span>
                   <div className="font-extrabold text-sm pt-0.5 text-white">{plan.label}</div>
                   <div className={`text-base font-extrabold ${THEME.accentText}`}>₹{plan.price}</div>
-                  <div className={`text-[10px] ${THEME.muted}`}>
-                    {plan.id === 'STAND_ONLY' ? 'Incl. 3M service' : `₹${Math.round(plan.price / plan.months)}/mo`}
-                  </div>
+                  <div className={`text-[10px] ${THEME.muted}`}>₹{Math.round(plan.price / plan.months)}/mo</div>
                 </button>
               ))}
             </div>
+
+            {/* Optional New Physical Stand + 3M Service (Separate from normal renewal) */}
+            {HARDWARE_STAND_PLAN && (
+              <div className="space-y-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedPlanId(HARDWARE_STAND_PLAN.id);
+                    setConfirmNewStandNeeded(false);
+                  }}
+                  className={`w-full p-3.5 rounded-2xl border text-left flex items-center justify-between transition ${
+                    selectedPlanId === HARDWARE_STAND_PLAN.id
+                      ? 'border-amber-300 bg-amber-400/20 ring-1 ring-amber-300'
+                      : 'border-white/15 bg-stone-900/80 hover:border-white/30'
+                  }`}
+                >
+                  <div>
+                    <div className="text-xs font-extrabold text-white">
+                      Need a New Physical QR/NFC Stand? — {HARDWARE_STAND_PLAN.label}
+                    </div>
+                    <div className={`text-[11px] ${THEME.muted}`}>
+                      Includes brand-new acrylic QR/NFC stand + 3 months software service
+                    </div>
+                  </div>
+                  <span className={`text-sm font-extrabold shrink-0 ${THEME.accentText}`}>₹{HARDWARE_STAND_PLAN.price}</span>
+                </button>
+
+                {selectedPlanId === HARDWARE_STAND_PLAN.id && (
+                  <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-400/15 border border-amber-300/40 text-xs text-amber-100 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={confirmNewStandNeeded}
+                      onChange={(e) => setConfirmNewStandNeeded(e.target.checked)}
+                      className="mt-0.5 rounded text-amber-400"
+                    />
+                    <span>
+                      <strong>Yes, I require a new physical stand</strong> (₹799). If you already have your stand and only want to extend service, select <strong>3 Months (₹399)</strong> above instead.
+                    </span>
+                  </label>
+                )}
+              </div>
+            )}
 
             <div className="p-3 rounded-2xl bg-amber-400/15 border border-amber-300/35 text-xs text-amber-100 flex items-center justify-between">
               <span className="font-bold flex items-center gap-1.5">
@@ -2666,14 +3042,21 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
               </button>
             </div>
 
-            <button onClick={submitIndividualPayment} className={`w-full py-3 rounded-2xl text-sm ${THEME.primaryBtn}`}>
-              Confirm {selectedPlanObj.label} Plan (₹{selectedPlanObj.price}) via {selectedPayMethod}
+            <button
+              type="button"
+              disabled={selectedPlanId === 'STAND_ONLY' && !confirmNewStandNeeded}
+              onClick={submitIndividualPayment}
+              className={`w-full py-3 rounded-2xl text-sm disabled:opacity-45 ${THEME.primaryBtn}`}
+            >
+              {selectedPlanId === 'STAND_ONLY' && !confirmNewStandNeeded
+                ? 'Confirm Above if New Physical Stand is Required'
+                : `Confirm ${selectedPlanObj.label} (₹${selectedPlanObj.price}) via ${selectedPayMethod}`}
             </button>
           </div>
         </div>
       )}
 
-      {/* MODAL: Configure Verified Instagram, WhatsApp & YouTube Links */}
+      {/* MODAL: Configure Verified Instagram, WhatsApp & YouTube Links (Prefixed Inputs) */}
       {socialModalStand && (
         <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50">
           <form onSubmit={saveOwnerSocialLinks} className={`max-w-md w-full p-6 space-y-4 ${THEME.card}`}>
@@ -2682,7 +3065,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
               <button type="button" onClick={() => setSocialModalStand(null)} className="p-1 rounded-lg hover:bg-white/15"><X className="w-5 h-5" /></button>
             </div>
             <p className={`text-xs ${THEME.muted}`}>
-              Add verified HTTPS links below. Only official Instagram, WhatsApp (`wa.me`), and YouTube links are accepted.
+              Just type your Instagram username, 10-digit WhatsApp number, or YouTube channel handle—the full HTTPS link is built automatically. Leave any box empty to hide that button.
             </p>
             {socialSaveError && (
               <div className="p-3 rounded-xl bg-rose-500/25 border border-rose-400/40 text-rose-100 text-xs font-bold">
@@ -2691,20 +3074,57 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
             )}
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block font-bold mb-1 text-white">Instagram URL</label>
-                <input type="url" value={ownerIgUrl} onChange={(e) => setOwnerIgUrl(e.target.value)} placeholder="https://www.instagram.com/yourhandle" className={THEME.input} />
+                <label className="block font-bold mb-1 text-white">Instagram Username</label>
+                <div className="flex items-center rounded-xl border border-white/25 bg-stone-900 overflow-hidden focus-within:border-amber-400">
+                  <span className="px-3 py-2.5 text-xs font-mono text-pink-300 bg-white/5 border-r border-white/10 shrink-0 select-none">
+                    https://www.instagram.com/
+                  </span>
+                  <input
+                    type="text"
+                    value={ownerIgHandle}
+                    onChange={(e) => setOwnerIgHandle(e.target.value)}
+                    placeholder="yourhandle"
+                    className="w-full px-3 py-2.5 bg-transparent text-white placeholder-stone-400 text-xs focus:outline-none"
+                  />
+                </div>
               </div>
+
               <div>
-                <label className="block font-bold mb-1 text-white">WhatsApp URL</label>
-                <input type="url" value={ownerWaUrl} onChange={(e) => setOwnerWaUrl(e.target.value)} placeholder="https://wa.me/919876543210" className={THEME.input} />
+                <label className="block font-bold mb-1 text-white">WhatsApp Number (10 Digits)</label>
+                <div className="flex items-center rounded-xl border border-white/25 bg-stone-900 overflow-hidden focus-within:border-amber-400">
+                  <span className="px-3 py-2.5 text-xs font-mono text-emerald-300 bg-white/5 border-r border-white/10 shrink-0 select-none">
+                    https://wa.me/+91
+                  </span>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={ownerWaNumber}
+                    onChange={(e) => setOwnerWaNumber(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    placeholder="8827379677"
+                    className="w-full px-3 py-2.5 bg-transparent text-white placeholder-stone-400 text-xs font-mono focus:outline-none"
+                  />
+                </div>
               </div>
+
               <div>
-                <label className="block font-bold mb-1 text-white">YouTube URL</label>
-                <input type="url" value={ownerYtUrl} onChange={(e) => setOwnerYtUrl(e.target.value)} placeholder="https://www.youtube.com/@yourchannel" className={THEME.input} />
+                <label className="block font-bold mb-1 text-white">YouTube Channel Name</label>
+                <div className="flex items-center rounded-xl border border-white/25 bg-stone-900 overflow-hidden focus-within:border-amber-400">
+                  <span className="px-3 py-2.5 text-xs font-mono text-red-300 bg-white/5 border-r border-white/10 shrink-0 select-none">
+                    https://www.youtube.com/@
+                  </span>
+                  <input
+                    type="text"
+                    value={ownerYtHandle}
+                    onChange={(e) => setOwnerYtHandle(e.target.value)}
+                    placeholder="yourchannel"
+                    className="w-full px-3 py-2.5 bg-transparent text-white placeholder-stone-400 text-xs focus:outline-none"
+                  />
+                </div>
               </div>
             </div>
             <button type="submit" className={`w-full py-3 rounded-2xl text-sm ${THEME.primaryBtn}`}>
-              Save Social Links
+              Save Social Buttons
             </button>
           </form>
         </div>
@@ -2795,7 +3215,7 @@ function LegalModal({ type, onClose }) {
             {type === 'terms' && 'Terms & Conditions — FeedbackPulse101'}
             {type === 'privacy' && 'Privacy Policy, Sub-Processors & Breach Policy (DPDP Act, 2023)'}
             {type === 'refund' && 'Refund & Cancellation Policy'}
-            {type === 'contact' && 'Contact & Grievance Officer'}
+            {type === 'contact' && 'Contact, Sales & Grievance Officer'}
           </h3>
           <button onClick={onClose} className="p-1 rounded-lg hover:bg-white/15"><X className="w-5 h-5" /></button>
         </div>
@@ -2817,7 +3237,7 @@ function LegalModal({ type, onClose }) {
             <ul className="list-disc pl-5 space-y-1">
               <li><strong className="text-white">Cloudflare, Inc.</strong> — CDN Hosting, DNS, SSL/TLS &amp; Turnstile Bot Protection (Global Edge)</li>
               <li><strong className="text-white">Supabase, Inc.</strong> — PostgreSQL Database, Row-Level Security &amp; OTP Auth (AWS Cloud)</li>
-              <li><strong className="text-white">Resend, Inc.</strong> — Transactional 8-Digit OTP &amp; 15-Day Digest Email Delivery (US/Global Cloud)</li>
+              <li><strong className="text-white">Resend, Inc.</strong> — Transactional 8-Digit OTP &amp; 15-Day Non-PII Survey Report Email Delivery (US/Global Cloud)</li>
               <li><strong className="text-white">Google LLC (Google Maps)</strong> — Destination review platform when guests voluntarily choose to post publicly</li>
             </ul>
             <p><strong className="text-white">5. 72-Hour Data Breach Notification:</strong> Automated anomaly alerts trigger immediately upon detection, and any confirmed personal data breach is reported within <strong className="text-white">72 hours</strong> to the Data Protection Board of India and affected users.</p>
@@ -2826,7 +3246,7 @@ function LegalModal({ type, onClose }) {
 
         {type === 'refund' && (
           <div className={`text-xs sm:text-sm space-y-3 leading-relaxed ${THEME.muted}`}>
-            <p>Physical QR/NFC stands include transit-damage replacement. Software subscription plans (<strong className="text-white">3 Months ₹399</strong>, <strong className="text-white">6 Months ₹699</strong>, <strong className="text-white">12 Months ₹1,199</strong>, <strong className="text-white">Stand Only + 3 Months Service ₹799</strong>, or <strong className="text-white">2-Piece Bundle ₹1,499</strong>) can be cancelled anytime in the Owner Dashboard via 8-digit OTP verification prior to the next billing cycle.</p>
+            <p>Physical QR/NFC stands include transit-damage replacement. Software subscription plans (<strong className="text-white">3 Months ₹399</strong>, <strong className="text-white">6 Months ₹699</strong>, <strong className="text-white">12 Months ₹1,199</strong>, <strong className="text-white">New Stand + 3 Months Service ₹799</strong>, or <strong className="text-white">2-Piece Bundle ₹1,499</strong>) can be cancelled anytime in the Owner Dashboard via 8-digit OTP verification prior to the next billing cycle.</p>
           </div>
         )}
 
@@ -2835,7 +3255,9 @@ function LegalModal({ type, onClose }) {
             <p><strong className="text-white">Enterprise Name:</strong> FeedbackPulse101 (MSME Registered Enterprise)</p>
             <p><strong className="text-white">Location:</strong> Bhopal / Raisen, Madhya Pradesh, India</p>
             <p><strong className="text-white">Phone &amp; WhatsApp Support:</strong> +91 8827379677</p>
-            <p><strong className="text-white">Grievance &amp; Privacy Email:</strong> support@feedbackpulse101.in (Response within 48 hours)</p>
+            <p><strong className="text-white">Sales &amp; New Stand Orders:</strong> sales@feedbackpulse101.in</p>
+            <p><strong className="text-white">Technical Support:</strong> support@feedbackpulse101.in</p>
+            <p><strong className="text-white">DPDP Privacy &amp; Grievance Officer:</strong> grievance@feedbackpulse101.in (Response within 48 hours)</p>
           </div>
         )}
       </div>
