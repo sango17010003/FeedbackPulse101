@@ -1,0 +1,21 @@
+name: Scheduled 7-Day Expiry & 15-Day Owner Survey Report
+on:
+  schedule:
+  - cron: '30 3 * * *' # Runs daily at 9:00 AM IST
+  workflow_dispatch:
+jobs:
+  dispatch-emails:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run Daily 7-Day Expiry Check & 15-Day Report (on 1st and 16th)
+        run: |
+          DAY=$(TZ='Asia/Kolkata' date +%d)
+          if [ "$DAY" = "01" ] || [ "$DAY" = "16" ]; then
+            RUN_15D=true
+          else
+            RUN_15D=false
+          fi
+          curl -fsS -X POST "https://feedbackpulse101.in/api/automated-emails" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            -H "Content-Type: application/json" \
+            -d "{\"mode\":\"CRON_ALL\",\"run7dExpiry\":true,\"run15dDigest\":$RUN_15D}"
