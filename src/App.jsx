@@ -71,26 +71,82 @@ function computePlanMetrics({
   };
 }
 
-function getPlansCatalog() {
+function mapDbPlanRowToPlan(row) {
+  if (!row) return null;
+  const standPrice = Number(row.stand_price ?? row.standPrice ?? 0);
+  const planAmount = Number(row.plan_amount ?? row.planAmount ?? 0);
+  const durationMonths = Number(row.duration_months ?? row.durationMonths ?? 1);
+  const baseDays = Number(row.base_days ?? row.baseDays ?? durationMonths * 30);
+  const bonusDays = Number(row.bonus_days ?? row.bonusDays ?? 0);
+  const totalDays = Number(row.total_days ?? row.totalDays ?? baseDays + bonusDays);
+  const bundlePrice = Number(row.bundle_price ?? row.bundlePrice ?? 0);
+  const finalBundlePrice = Number(row.final_bundle_price ?? row.finalBundlePrice ?? bundlePrice);
+  const discountTarget = row.discount_target ?? row.discountTarget ?? 'ORIGINAL';
+  const discountType = row.discount_type ?? row.discountType ?? 'FLAT';
+  const discountValue = Number(row.discount_value ?? row.discountValue ?? 0);
+  const appliedDiscount = Number(row.applied_discount ?? row.appliedDiscount ?? 0);
+  const originalTotal = Number(row.original_total ?? row.originalTotal ?? standPrice + planAmount);
+  const finalPrice = Number(row.final_price ?? row.finalPrice ?? originalTotal);
+  const extraFreeMonth = Boolean(row.extra_free_month ?? row.extraFreeMonth ?? bonusDays >= 30);
+
+  return {
+    id: row.id,
+    code: row.id,
+    name: row.name,
+    standPrice,
+    planAmount,
+    durationMonths,
+    baseDays,
+    bonusDays,
+    totalDays,
+    bundlePrice,
+    finalBundlePrice,
+    discountTarget,
+    discountType,
+    discountValue,
+    appliedDiscount,
+    originalTotal,
+    finalPrice,
+    extraFreeMonth,
+    createdAt: row.created_at || row.createdAt || new Date().toISOString(),
+  };
+}
+
+function getCachedPlansCatalog() {
   try {
     const raw = localStorage.getItem(PLANS_CATALOG_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) return parsed.map(mapDbPlanRowToPlan).filter(Boolean);
     }
   } catch {}
   return [];
 }
 
-function savePlansCatalogToStorage(plansList) {
+function setCachedPlansCatalog(plansList) {
   try {
     localStorage.setItem(PLANS_CATALOG_STORAGE_KEY, JSON.stringify(plansList));
   } catch {}
 }
 
-// Resolve stored stand plan_type & plan_amount (supports CUSTOM_<DAYS>D_<LABEL> and catalog plans)
-function resolvePlanDetails(planType, planAmount) {
-  const catalog = getPlansCatalog();
+async function fetchGlobalPlansCatalog() {
+  try {
+    const { data, error } = await supabase
+      .from('subscription_plans')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (!error && Array.isArray(data)) {
+      const mapped = data.map(mapDbPlanRowToPlan).filter(Boolean);
+      setCachedPlansCatalog(mapped);
+      return mapped;
+    }
+  } catch {}
+  return getCachedPlansCatalog();
+}
+
+// Resolve stored stand plan_type & plan_amount (supports DB subscription_plans, CUSTOM_<DAYS>D_<LABEL>, and legacy stand rows)
+function resolvePlanDetails(planType, planAmount, liveCatalog = null) {
+  const catalog = Array.isArray(liveCatalog) ? liveCatalog : getCachedPlansCatalog();
   const matchedCatalog = catalog.find((p) => p.id === planType || p.code === planType);
   if (matchedCatalog) {
     const resolvedBundleFinal =
@@ -129,6 +185,31 @@ function resolvePlanDetails(planType, planAmount) {
       bundlePrice: 0,
       extraFreeMonth: false,
       badge: `${days} Days`,
+    };
+  }
+  // Safe backward-compatible display for existing stands assigned legacy plan IDs before catalog migration
+  const legacyMap = {
+    PLAN_3M: { label: '3 Months Plan', months: 3, days: 90, defaultPrice: 399 },
+    PLAN_6M: { label: '6 Months Plan', months: 6, days: 180, defaultPrice: 699 },
+    PLAN_12M: { label: '12 Months Plan', months: 12, days: 365, defaultPrice: 1199 },
+    STAND_ONLY: { label: 'New Stand + 3M', months: 3, days: 90, defaultPrice: 799 },
+  };
+  if (legacyMap[planType]) {
+    const leg = legacyMap[planType];
+    const resolvedPrice = Number(planAmount) > 0 ? Number(planAmount) : leg.defaultPrice;
+    return {
+      id: planType,
+      label: leg.label,
+      months: leg.months,
+      days: leg.days,
+      price: resolvedPrice,
+      originalPrice: resolvedPrice,
+      discountAmount: 0,
+      discountTarget: 'ORIGINAL',
+      bundleOriginalPrice: 0,
+      bundlePrice: 0,
+      extraFreeMonth: false,
+      badge: `${leg.days} Days`,
     };
   }
   return {
@@ -552,7 +633,12 @@ export default function App() {
 /* ==================== 1. HOME PAGE ==================== */
 function HomePage({ onOpenSerial }) {
   const [serial, setSerial] = useState('');
-  const catalog = getPlansCatalog();
+  const [catalog, setCatalog] = useState(() => getCachedPlansCatalog());
+
+  useEffect(() => {
+    fetchGlobalPlansCatalog().then((plans) => setCatalog(plans));
+  }, []);
+
   const featuredBundlePlan = catalog.find((p) => (p.finalBundlePrice ?? p.bundlePrice) > 0);
   const featuredBundleDisplay = featuredBundlePlan
     ? (featuredBundlePlan.finalBundlePrice ?? featuredBundlePlan.bundlePrice)
@@ -1956,15 +2042,16 @@ function SuperAdminDashboard({ session }) {
   const [youtubeHandle, setYoutubeHandle] = useState('');
   const [payMethod, setPayMethod] = useState('CASH');
 
-  // Dynamic Custom Plans Catalog (All old hardcoded plans removed)
-  const [plansCatalog, setPlansCatalog] = useState(() => getPlansCatalog());
+  // Global Supabase-Synced Plans Catalog (Shared across all devices)
+  const [plansCatalog, setPlansCatalog] = useState(() => getCachedPlansCatalog());
   const [selectedPlanId, setSelectedPlanId] = useState(() => {
-    const existing = getPlansCatalog();
+    const existing = getCachedPlansCatalog();
     return existing[0]?.id || 'CUSTOM';
   });
 
   // Super Admin New Plan & Offer Builder Panel State (Bundle set first, then choose where discount applies)
   const [planBuilderOpen, setPlanBuilderOpen] = useState(true);
+  const [savingPlanBusy, setSavingPlanBusy] = useState(false);
   const [newPlanName, setNewPlanName] = useState('');
   const [newPlanStandPrice, setNewPlanStandPrice] = useState(0);
   const [newPlanAmount, setNewPlanAmount] = useState(399);
@@ -2055,26 +2142,64 @@ function SuperAdminDashboard({ session }) {
   const appliedBundleDiscount = Math.min(safeBundleOrig, rawBundleDisc);
   const finalDiscountedBundlePrice = Math.max(0, safeBundleOrig - appliedBundleDiscount);
 
-  const handleCreateNewCatalogPlan = (e) => {
+  const syncPlansFromDatabase = async () => {
+    const remotePlans = await fetchGlobalPlansCatalog();
+    setPlansCatalog(remotePlans);
+    setSelectedPlanId((prev) => {
+      if (prev && prev !== 'CUSTOM' && remotePlans.some((p) => p.id === prev)) return prev;
+      return remotePlans[0]?.id || 'CUSTOM';
+    });
+  };
+
+  const handleCreateNewCatalogPlan = async (e) => {
     e.preventDefault();
     const safeTitle = (newPlanName || `${livePlanPreview.durationMonths} Months Plan`)
       .trim()
       .replace(/[^A-Za-z0-9 +\-₹()]/g, '');
-    if (!safeTitle) return;
+    if (!safeTitle || savingPlanBusy) return;
 
+    setSavingPlanBusy(true);
     const planId = `CUSTOM_${livePlanPreview.totalDays}D_${safeTitle.replace(/\s+/g, '_')}`;
-    const newEntry = {
+
+    const dbRow = {
       id: planId,
-      code: planId,
       name: safeTitle,
-      ...livePlanPreview,
-      createdAt: new Date().toISOString(),
+      stand_price: livePlanPreview.standPrice,
+      plan_amount: livePlanPreview.planAmount,
+      duration_months: livePlanPreview.durationMonths,
+      base_days: livePlanPreview.baseDays,
+      bonus_days: livePlanPreview.bonusDays,
+      total_days: livePlanPreview.totalDays,
+      bundle_price: livePlanPreview.bundlePrice,
+      final_bundle_price: livePlanPreview.finalBundlePrice,
+      discount_target: livePlanPreview.discountTarget,
+      discount_type: livePlanPreview.discountType,
+      discount_value: livePlanPreview.discountValue,
+      applied_discount: livePlanPreview.appliedDiscount,
+      original_total: livePlanPreview.originalTotal,
+      final_price: livePlanPreview.finalPrice,
+      extra_free_month: livePlanPreview.extraFreeMonth,
     };
 
-    const nextCatalog = [newEntry, ...plansCatalog.filter((p) => p.id !== planId)];
+    const { data: savedRow, error } = await supabase
+      .from('subscription_plans')
+      .upsert(dbRow)
+      .select()
+      .single();
+
+    setSavingPlanBusy(false);
+
+    if (error) {
+      setMsg(`Error saving plan to database: ${error.message}`);
+      return;
+    }
+
+    const mappedEntry = mapDbPlanRowToPlan(savedRow || dbRow);
+    const nextCatalog = [mappedEntry, ...plansCatalog.filter((p) => p.id !== planId)];
     setPlansCatalog(nextCatalog);
-    savePlansCatalogToStorage(nextCatalog);
+    setCachedPlansCatalog(nextCatalog);
     setSelectedPlanId(planId);
+
     if (livePlanPreview.bundlePrice > 0) {
       setCustomBundlePrice(livePlanPreview.bundlePrice);
       if (livePlanPreview.discountTarget === 'BUNDLE' && livePlanPreview.appliedDiscount > 0) {
@@ -2085,6 +2210,7 @@ function SuperAdminDashboard({ session }) {
       }
       setCustomBundleMonths(livePlanPreview.durationMonths);
     }
+
     setNewPlanName('');
     const discountSummary =
       livePlanPreview.appliedDiscount > 0
@@ -2092,17 +2218,22 @@ function SuperAdminDashboard({ session }) {
           ? ` • Bundle ₹${livePlanPreview.bundlePrice} → ₹${livePlanPreview.finalBundlePrice} (Saved ₹${livePlanPreview.appliedDiscount})`
           : ` • Original ₹${livePlanPreview.originalTotal} → ₹${livePlanPreview.finalPrice} (Saved ₹${livePlanPreview.appliedDiscount})`
         : ` • Total ₹${livePlanPreview.finalPrice}`;
-    setMsg(`Created plan "${safeTitle}" (${livePlanPreview.totalDays} days)${discountSummary}`);
+    setMsg(`Created & synced plan "${safeTitle}" (${livePlanPreview.totalDays} days) across all devices${discountSummary}`);
   };
 
-  const handleDeleteCatalogPlan = (planId) => {
+  const handleDeleteCatalogPlan = async (planId) => {
+    const { error } = await supabase.from('subscription_plans').delete().eq('id', planId);
+    if (error) {
+      setMsg(`Error deleting plan: ${error.message}`);
+      return;
+    }
     const nextCatalog = plansCatalog.filter((p) => p.id !== planId);
     setPlansCatalog(nextCatalog);
-    savePlansCatalogToStorage(nextCatalog);
+    setCachedPlansCatalog(nextCatalog);
     if (selectedPlanId === planId) {
       setSelectedPlanId(nextCatalog[0]?.id || 'CUSTOM');
     }
-    setMsg('Removed plan from catalog.');
+    setMsg('Removed plan from database catalog.');
   };
 
   const sendActivationEmailReceipt = async (payload) => {
@@ -2121,6 +2252,7 @@ function SuperAdminDashboard({ session }) {
 
   const loadAllStands = async () => {
     await supabase.rpc('purge_expired_15d_deletions');
+    await syncPlansFromDatabase();
 
     const { data } = await supabase.from('qr_stands').select('*').order('created_at', { ascending: false });
     setStands(data || []);
@@ -2252,7 +2384,7 @@ function SuperAdminDashboard({ session }) {
   };
 
   const openReassignModal = (s) => {
-    const resolved = resolvePlanDetails(s.plan_type, s.plan_amount);
+    const resolved = resolvePlanDetails(s.plan_type, s.plan_amount, plansCatalog);
     const inCatalog = plansCatalog.some((p) => p.id === s.plan_type);
     setEditStand(s);
     setEditForm({
@@ -2388,7 +2520,7 @@ function SuperAdminDashboard({ session }) {
   };
 
   const approveAndExtendPayment = async (stand) => {
-    const planObj = resolvePlanDetails(stand.plan_type, stand.plan_amount);
+    const planObj = resolvePlanDetails(stand.plan_type, stand.plan_amount, plansCatalog);
     const baseTime = Math.max(Date.now(), stand.subscription_expires_at ? new Date(stand.subscription_expires_at).getTime() : Date.now());
     const nextExpiry = planObj.days > 0
       ? new Date(baseTime + planObj.days * 24 * 60 * 60 * 1000).toISOString()
@@ -2715,17 +2847,17 @@ function SuperAdminDashboard({ session }) {
                 </div>
               </div>
 
-              <button type="submit" className={`px-5 py-3 rounded-xl text-xs sm:text-sm shrink-0 ${THEME.primaryBtn}`}>
-                + Save New Plan to Catalog
+              <button type="submit" disabled={savingPlanBusy} className={`px-5 py-3 rounded-xl text-xs sm:text-sm shrink-0 disabled:opacity-50 ${THEME.primaryBtn}`}>
+                {savingPlanBusy ? 'Saving to Cloud...' : '+ Save Plan for All Devices'}
               </button>
             </div>
           </form>
 
-          {/* Saved Custom Plans Catalog */}
+          {/* Saved Custom Plans Catalog (Synced from Supabase) */}
           <div className="space-y-2.5 pt-2 border-t border-white/15">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
-                Active Created Plans ({plansCatalog.length})
+                Active Cloud Plans ({plansCatalog.length})
               </h3>
               {plansCatalog.length === 0 && (
                 <span className="text-[11px] text-stone-300">No plans saved yet — create your first plan above.</span>
@@ -3135,7 +3267,7 @@ function SuperAdminDashboard({ session }) {
         <h2 className="font-bold text-lg text-white drop-shadow">All Deployed Stands ({stands.length})</h2>
         <div className="grid sm:grid-cols-2 gap-4">
           {stands.map((s) => {
-            const planObj = resolvePlanDetails(s.plan_type, s.plan_amount);
+            const planObj = resolvePlanDetails(s.plan_type, s.plan_amount, plansCatalog);
             const activeFinalPrice = s.plan_amount ?? planObj.price;
             const hasDiscountDisplay = planObj.originalPrice > activeFinalPrice;
             return (
@@ -3416,6 +3548,9 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
   const [analyticsStandId, setAnalyticsStandId] = useState('ALL');
   const [receive15dReports, setReceive15dReports] = useState(profile?.receive_15d_reports !== false);
 
+  // Global Supabase-Synced Plans Catalog (Shared across desktop & mobile)
+  const [plansCatalog, setPlansCatalog] = useState(() => getCachedPlansCatalog());
+
   const [payStand, setPayStand] = useState(null);
   const [selectedPlanId, setSelectedPlanId] = useState('');
   const [selectedPayMethod, setSelectedPayMethod] = useState('CASH');
@@ -3439,9 +3574,10 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
   const [delError, setDelError] = useState('');
   const [delBusy, setDelBusy] = useState(false);
 
-  const plansCatalog = getPlansCatalog();
-
   const loadOwnerData = async () => {
+    const remotePlans = await fetchGlobalPlansCatalog();
+    setPlansCatalog(remotePlans);
+
     const userEmail = (session.user.email || '').trim().toLowerCase();
     const { data: sData } = await supabase
       .from('qr_stands')
@@ -3622,7 +3758,8 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
 
   const selectedPlanObj = resolvePlanDetails(
     selectedPlanId || payStand?.plan_type,
-    payStand?.plan_type === selectedPlanId ? payStand?.plan_amount : null
+    payStand?.plan_type === selectedPlanId ? payStand?.plan_amount : null,
+    plansCatalog
   );
 
   // Last 15-day analytics calculations (above return)
@@ -3654,10 +3791,12 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
   });
   const maxDateCount = Math.max(1, ...last15Dates.map((d) => d.total));
 
-  const openRenewalModal = (stand) => {
+  const openRenewalModal = async (stand) => {
     setPayStand(stand);
     setSelectedPlanId(stand.plan_type || plansCatalog[0]?.id || '');
     setSelectedPayMethod('CASH');
+    const freshPlans = await fetchGlobalPlansCatalog();
+    setPlansCatalog(freshPlans);
   };
 
   const submitIndividualPayment = async () => {
@@ -3722,7 +3861,9 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
     loadOwnerData();
   };
 
-  const assignedStandPlan = payStand ? resolvePlanDetails(payStand.plan_type, payStand.plan_amount) : null;
+  const assignedStandPlan = payStand
+    ? resolvePlanDetails(payStand.plan_type, payStand.plan_amount, plansCatalog)
+    : null;
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-8 space-y-8">
@@ -4032,7 +4173,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
             {visibleStands.map((s) => {
               const daysLeft = getDaysLeft(s.subscription_expires_at);
               const shareUrl = `${window.location.origin}/r/${s.stand_slug}`;
-              const currentPlan = resolvePlanDetails(s.plan_type, s.plan_amount);
+              const currentPlan = resolvePlanDetails(s.plan_type, s.plan_amount, plansCatalog);
               const expiryDateLabel = s.subscription_expires_at
                 ? new Date(s.subscription_expires_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
                 : 'Active';
@@ -4117,7 +4258,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
         )}
       </section>
 
-      {/* MODAL 1: Subscription Renewal (Pinned Header & Confirm Footer, Scroll-Locked Background) */}
+      {/* MODAL 1: Subscription Renewal (Pinned Header & Confirm Footer, Scroll-Locked Background, Global DB Plans) */}
       {payStand && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-[100] overscroll-contain">
           <div className={`max-w-lg w-full max-h-[85vh] flex flex-col overflow-hidden ${THEME.card}`}>
@@ -4159,7 +4300,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
                 </button>
               )}
 
-              {/* Super Admin Created Plans */}
+              {/* Super Admin Created Plans (Synced from Supabase across all devices) */}
               {plansCatalog.filter((p) => p.id !== assignedStandPlan?.id).length > 0 && (
                 <div className="grid sm:grid-cols-2 gap-2.5">
                   {plansCatalog
