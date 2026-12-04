@@ -349,6 +349,13 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    document.body.style.overflow = legalModal ? 'hidden' : '';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [legalModal]);
+
   const navigate = (target, slug = '') => {
     const nextUrl = target === 'rate' ? `/r/${encodeURIComponent(slug)}` : target === 'dashboard' ? '/dashboard' : '/';
     if (window.location.pathname !== nextUrl) {
@@ -2006,6 +2013,14 @@ function SuperAdminDashboard({ session }) {
     is_active: true,
   });
 
+  useEffect(() => {
+    const hasOpenModal = Boolean(editStand);
+    document.body.style.overflow = hasOpenModal ? 'hidden' : '';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [editStand]);
+
   // Live preview calculation for the New Plan Builder Panel
   const livePlanPreview = computePlanMetrics({
     standPrice: newPlanStandPrice,
@@ -3235,8 +3250,8 @@ function SuperAdminDashboard({ session }) {
       </div>
 
       {editStand && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <form onSubmit={saveReassignedStand} className={`max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 ${THEME.card}`}>
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-[100] overscroll-contain">
+          <form onSubmit={saveReassignedStand} className={`max-w-lg w-full max-h-[85vh] overflow-y-auto p-6 space-y-4 ${THEME.card}`}>
             <div className="flex justify-between items-center">
               <h3 className="font-extrabold text-base text-white">Reassign / Custom Plan — {editStand.stand_slug}</h3>
               <button type="button" onClick={() => setEditStand(null)} className="p-1 rounded-lg hover:bg-white/15"><X className="w-5 h-5" /></button>
@@ -3454,6 +3469,14 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
   };
 
   useEffect(() => { loadOwnerData(); }, [session]);
+
+  useEffect(() => {
+    const hasOpenModal = Boolean(payStand || socialModalStand || cancelStand || deleteAllModal);
+    document.body.style.overflow = hasOpenModal ? 'hidden' : '';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [payStand, socialModalStand, cancelStand, deleteAllModal]);
 
   const toggle15dEmailPreference = async () => {
     const nextVal = !receive15dReports;
@@ -4094,130 +4117,135 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
         )}
       </section>
 
-      {/* MODAL 1: Subscription Renewal (Uses Super Admin Created Plans & Assigned Stand Plan) */}
+      {/* MODAL 1: Subscription Renewal (Pinned Header & Confirm Footer, Scroll-Locked Background) */}
       {payStand && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className={`max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 ${THEME.card}`}>
-            <div className="flex justify-between items-center">
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-[100] overscroll-contain">
+          <div className={`max-w-lg w-full max-h-[85vh] flex flex-col overflow-hidden ${THEME.card}`}>
+            <div className="p-5 pb-3 border-b border-white/15 flex justify-between items-center shrink-0">
               <h3 className="font-extrabold text-base text-white">Renew Subscription — {payStand.stand_slug}</h3>
               <button onClick={() => setPayStand(null)} className="p-1 rounded-lg hover:bg-white/15"><X className="w-5 h-5" /></button>
             </div>
-            <p className={`text-xs ${THEME.muted}`}>
-              Location: <strong className="text-white">{payStand.location_label || 'Main'}</strong> • Time Left: <strong className="text-amber-300">{getDaysLeft(payStand.subscription_expires_at)} days</strong>. Select a plan below:
-            </p>
 
-            {/* Assigned Plan for This Stand */}
-            {assignedStandPlan && (
-              <button
-                type="button"
-                onClick={() => setSelectedPlanId(assignedStandPlan.id)}
-                className={`w-full p-3.5 rounded-2xl border text-left flex items-center justify-between transition ${
-                  selectedPlanId === assignedStandPlan.id
-                    ? 'border-amber-300 bg-amber-400/25 ring-1 ring-amber-300'
-                    : 'border-white/20 bg-stone-900'
-                }`}
-              >
-                <div>
-                  <div className="text-xs font-extrabold text-white">
-                    {assignedStandPlan.label} ({assignedStandPlan.days} Days)
+            <div className="p-5 overflow-y-auto space-y-4 flex-1">
+              <p className={`text-xs ${THEME.muted}`}>
+                Location: <strong className="text-white">{payStand.location_label || 'Main'}</strong> • Time Left: <strong className="text-amber-300">{getDaysLeft(payStand.subscription_expires_at)} days</strong>. Select a plan below:
+              </p>
+
+              {/* Assigned Plan for This Stand */}
+              {assignedStandPlan && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedPlanId(assignedStandPlan.id)}
+                  className={`w-full p-3.5 rounded-2xl border text-left flex items-center justify-between transition ${
+                    selectedPlanId === assignedStandPlan.id
+                      ? 'border-amber-300 bg-amber-400/25 ring-1 ring-amber-300'
+                      : 'border-white/20 bg-stone-900'
+                  }`}
+                >
+                  <div>
+                    <div className="text-xs font-extrabold text-white">
+                      {assignedStandPlan.label} ({assignedStandPlan.days} Days)
+                    </div>
+                    <div className={`text-[11px] ${THEME.muted}`}>Your current assigned subscription plan</div>
                   </div>
-                  <div className={`text-[11px] ${THEME.muted}`}>Your current assigned subscription plan</div>
-                </div>
-                <div className="text-right">
-                  {assignedStandPlan.originalPrice > assignedStandPlan.price && (
-                    <span className="block text-[11px] line-through text-rose-300 font-bold">
-                      ₹{assignedStandPlan.originalPrice}
-                    </span>
-                  )}
-                  <span className={`text-sm font-extrabold ${THEME.accentText}`}>₹{assignedStandPlan.price}</span>
-                </div>
-              </button>
-            )}
+                  <div className="text-right">
+                    {assignedStandPlan.originalPrice > assignedStandPlan.price && (
+                      <span className="block text-[11px] line-through text-rose-300 font-bold">
+                        ₹{assignedStandPlan.originalPrice}
+                      </span>
+                    )}
+                    <span className={`text-sm font-extrabold ${THEME.accentText}`}>₹{assignedStandPlan.price}</span>
+                  </div>
+                </button>
+              )}
 
-            {/* Super Admin Created Plans */}
-            {plansCatalog.filter((p) => p.id !== assignedStandPlan?.id).length > 0 && (
-              <div className="grid sm:grid-cols-2 gap-2.5">
-                {plansCatalog
-                  .filter((p) => p.id !== assignedStandPlan?.id)
-                  .map((plan) => {
-                    const hasOrigDisc = plan.appliedDiscount > 0 && (plan.discountTarget || 'ORIGINAL') === 'ORIGINAL';
-                    const hasBundleDisc = plan.appliedDiscount > 0 && plan.discountTarget === 'BUNDLE';
-                    const displayFinalBundle = plan.finalBundlePrice ?? plan.bundlePrice;
-                    return (
-                      <button
-                        key={plan.id}
-                        type="button"
-                        onClick={() => setSelectedPlanId(plan.id)}
-                        className={`p-3 rounded-2xl border text-left space-y-1 transition ${
-                          selectedPlanId === plan.id
-                            ? 'border-amber-300 bg-amber-400/25 ring-1 ring-amber-300'
-                            : 'border-white/20 bg-stone-900'
-                        }`}
-                      >
-                        <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${THEME.badgePill}`}>
-                          {plan.extraFreeMonth ? '+1 Month Free' : `${plan.totalDays} Days`}
-                        </span>
-                        <div className="font-extrabold text-sm pt-0.5 text-white">{plan.name}</div>
-                        <div className="flex items-baseline gap-1.5">
-                          {hasOrigDisc && (
-                            <span className="text-xs line-through text-rose-300 font-bold">₹{plan.originalTotal}</span>
-                          )}
-                          <span className={`text-base font-extrabold ${THEME.accentText}`}>₹{plan.finalPrice}</span>
-                        </div>
-                        {plan.bundlePrice > 0 && (
-                          <div className="text-[10px] text-emerald-300 font-bold">
-                            Bundle:{' '}
-                            {hasBundleDisc && (
-                              <span className="line-through text-rose-300 mr-1">₹{plan.bundlePrice}</span>
+              {/* Super Admin Created Plans */}
+              {plansCatalog.filter((p) => p.id !== assignedStandPlan?.id).length > 0 && (
+                <div className="grid sm:grid-cols-2 gap-2.5">
+                  {plansCatalog
+                    .filter((p) => p.id !== assignedStandPlan?.id)
+                    .map((plan) => {
+                      const hasOrigDisc = plan.appliedDiscount > 0 && (plan.discountTarget || 'ORIGINAL') === 'ORIGINAL';
+                      const hasBundleDisc = plan.appliedDiscount > 0 && plan.discountTarget === 'BUNDLE';
+                      const displayFinalBundle = plan.finalBundlePrice ?? plan.bundlePrice;
+                      return (
+                        <button
+                          key={plan.id}
+                          type="button"
+                          onClick={() => setSelectedPlanId(plan.id)}
+                          className={`p-3 rounded-2xl border text-left space-y-1 transition ${
+                            selectedPlanId === plan.id
+                              ? 'border-amber-300 bg-amber-400/25 ring-1 ring-amber-300'
+                              : 'border-white/20 bg-stone-900'
+                          }`}
+                        >
+                          <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${THEME.badgePill}`}>
+                            {plan.extraFreeMonth ? '+1 Month Free' : `${plan.totalDays} Days`}
+                          </span>
+                          <div className="font-extrabold text-sm pt-0.5 text-white">{plan.name}</div>
+                          <div className="flex items-baseline gap-1.5">
+                            {hasOrigDisc && (
+                              <span className="text-xs line-through text-rose-300 font-bold">₹{plan.originalTotal}</span>
                             )}
-                            ₹{displayFinalBundle}
+                            <span className={`text-base font-extrabold ${THEME.accentText}`}>₹{plan.finalPrice}</span>
                           </div>
-                        )}
-                        <div className={`text-[10px] ${THEME.muted}`}>
-                          {plan.durationMonths} Mo ({plan.totalDays} Days)
-                        </div>
-                      </button>
-                    );
-                  })}
+                          {plan.bundlePrice > 0 && (
+                            <div className="text-[10px] text-emerald-300 font-bold">
+                              Bundle:{' '}
+                              {hasBundleDisc && (
+                                <span className="line-through text-rose-300 mr-1">₹{plan.bundlePrice}</span>
+                              )}
+                              ₹{displayFinalBundle}
+                            </div>
+                          )}
+                          <div className={`text-[10px] ${THEME.muted}`}>
+                            {plan.durationMonths} Mo ({plan.totalDays} Days)
+                          </div>
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setSelectedPayMethod('CASH')}
+                  className={`p-3.5 rounded-2xl border text-left space-y-1 ${selectedPayMethod === 'CASH' ? 'border-amber-300 bg-amber-400/25' : 'border-white/20 bg-stone-900'}`}
+                >
+                  <Banknote className="w-5 h-5 text-emerald-400" />
+                  <div className="font-bold text-xs text-white">Pay in Cash</div>
+                  <div className={`text-[11px] ${THEME.muted}`}>In-person cash collection</div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedPayMethod('UPI')}
+                  className={`p-3.5 rounded-2xl border text-left space-y-1 ${selectedPayMethod === 'UPI' ? 'border-amber-300 bg-amber-400/25' : 'border-white/20 bg-stone-900'}`}
+                >
+                  <Smartphone className={`w-5 h-5 ${THEME.accentText}`} />
+                  <div className="font-bold text-xs text-white">Pay via UPI</div>
+                  <div className={`text-[11px] ${THEME.muted}`}>{OWNER_UPI_ID || 'Direct UPI transfer'}</div>
+                </button>
               </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => setSelectedPayMethod('CASH')}
-                className={`p-3.5 rounded-2xl border text-left space-y-1 ${selectedPayMethod === 'CASH' ? 'border-amber-300 bg-amber-400/25' : 'border-white/20 bg-stone-900'}`}
-              >
-                <Banknote className="w-5 h-5 text-emerald-400" />
-                <div className="font-bold text-xs text-white">Pay in Cash</div>
-                <div className={`text-[11px] ${THEME.muted}`}>In-person cash collection</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSelectedPayMethod('UPI')}
-                className={`p-3.5 rounded-2xl border text-left space-y-1 ${selectedPayMethod === 'UPI' ? 'border-amber-300 bg-amber-400/25' : 'border-white/20 bg-stone-900'}`}
-              >
-                <Smartphone className={`w-5 h-5 ${THEME.accentText}`} />
-                <div className="font-bold text-xs text-white">Pay via UPI</div>
-                <div className={`text-[11px] ${THEME.muted}`}>{OWNER_UPI_ID || 'Direct UPI transfer'}</div>
-              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={submitIndividualPayment}
-              className={`w-full py-3 rounded-2xl text-sm ${THEME.primaryBtn}`}
-            >
-              Confirm {selectedPlanObj.label} (₹{selectedPlanObj.price}) via {selectedPayMethod}
-            </button>
+            <div className="p-5 pt-3 border-t border-white/15 shrink-0 bg-stone-950/95">
+              <button
+                type="button"
+                onClick={submitIndividualPayment}
+                className={`w-full py-3 rounded-2xl text-sm ${THEME.primaryBtn}`}
+              >
+                Confirm {selectedPlanObj.label} (₹{selectedPlanObj.price}) via {selectedPayMethod}
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       {/* MODAL: Configure Verified Instagram, WhatsApp & YouTube Links (Prefixed Inputs) */}
       {socialModalStand && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-[100] overscroll-contain">
           <form onSubmit={saveOwnerSocialLinks} className={`max-w-md w-full p-6 space-y-4 ${THEME.card}`}>
             <div className="flex justify-between items-center">
               <h3 className="font-extrabold text-base text-white">Social Buttons — {socialModalStand.stand_slug}</h3>
@@ -4291,7 +4319,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
 
       {/* MODAL 2: OTP-Verified Subscription Cancellation */}
       {cancelStand && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-[100] overscroll-contain">
           <div className={`max-w-md w-full p-6 space-y-4 ${THEME.card}`}>
             <div className="flex justify-between items-center">
               <h3 className={`font-extrabold text-base ${THEME.dangerTitle}`}>Cancel Subscription — {cancelStand.stand_slug}</h3>
@@ -4327,7 +4355,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
 
       {/* MODAL 3: OTP-Verified Account Deletion */}
       {deleteAllModal && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-[100] overscroll-contain">
           <div className={`max-w-md w-full p-6 space-y-4 ${THEME.card}`}>
             <div className="flex justify-between items-center">
               <h3 className={`font-extrabold text-base ${THEME.dangerTitle}`}>Delete Account &amp; All Data</h3>
@@ -4367,7 +4395,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
 /* ==================== 6. COMPREHENSIVE DPDP 2023 PRIVACY POLICY & TERMS MODAL ==================== */
 function LegalModal({ type, onClose }) {
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+    <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-[100] overscroll-contain">
       <div className={`max-w-2xl w-full max-h-[85vh] overflow-y-auto p-6 sm:p-8 space-y-4 ${THEME.card}`}>
         <div className="flex justify-between items-center sticky top-0 pb-2 border-b border-white/15">
           <h3 className="font-extrabold text-base sm:text-lg text-white">
