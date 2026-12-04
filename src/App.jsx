@@ -4,7 +4,7 @@ import {
   Plus, Layers, CreditCard, Banknote, Smartphone, Clock,
   Lock, ExternalLink, Copy, Check, X, Building2, Sparkles, Edit3, Trash2,
   Download, UserCheck, ShieldAlert, RotateCcw, Instagram, MessageCircle, Youtube,
-  User, BarChart3
+  User, BarChart3, RefreshCw, Globe, IndianRupee
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
 
@@ -14,21 +14,46 @@ const OWNER_UPI_ID = '';
 const RESTAURANT_BG_URL =
   'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=2074&q=80';
 
-const SUBSCRIPTION_PLANS = [
+const DEFAULT_SUBSCRIPTION_PLANS = [
   { id: 'PLAN_3M', label: '3 Months', months: 3, days: 90, price: 399, badge: 'Starter' },
   { id: 'PLAN_6M', label: '6 Months', months: 6, days: 180, price: 699, badge: 'Save ₹99' },
   { id: 'PLAN_12M', label: '12 Months', months: 12, days: 365, price: 1199, badge: 'Best Value' },
   { id: 'STAND_ONLY', label: 'New Stand + 3M', months: 3, days: 90, price: 799, badge: 'Hardware + 3M' },
 ];
 
-const RENEWAL_ONLY_PLANS = SUBSCRIPTION_PLANS.filter((p) => p.id !== 'STAND_ONLY');
-const HARDWARE_STAND_PLAN = SUBSCRIPTION_PLANS.find((p) => p.id === 'STAND_ONLY');
+const DEFAULT_BUNDLE_2PC_PRICE = 1499;
+const PRICING_STORAGE_KEY = 'fp101_pricing_overrides_v1';
 
-const BUNDLE_2PC_PRICE = 1499;
+function getPricingConfig() {
+  let overrides = {};
+  try {
+    const raw = localStorage.getItem(PRICING_STORAGE_KEY);
+    if (raw) overrides = JSON.parse(raw) || {};
+  } catch {}
+
+  const plans = DEFAULT_SUBSCRIPTION_PLANS.map((p) => {
+    const customPrice = Number(overrides[p.id]);
+    return {
+      ...p,
+      price: Number.isFinite(customPrice) && customPrice >= 0 ? customPrice : p.price,
+    };
+  });
+
+  const rawBundle = Number(overrides.BUNDLE_2PC_PRICE);
+  const bundle2PcPrice = Number.isFinite(rawBundle) && rawBundle >= 0 ? rawBundle : DEFAULT_BUNDLE_2PC_PRICE;
+
+  return {
+    plans,
+    renewalPlans: plans.filter((p) => p.id !== 'STAND_ONLY'),
+    hardwareStandPlan: plans.find((p) => p.id === 'STAND_ONLY'),
+    bundle2PcPrice,
+  };
+}
 
 // Resolve both built-in plans and custom admin plans (stored as CUSTOM_<DAYS>D_<LABEL>)
 function resolvePlanDetails(planType, planAmount) {
-  const builtIn = SUBSCRIPTION_PLANS.find((p) => p.id === planType);
+  const { plans } = getPricingConfig();
+  const builtIn = plans.find((p) => p.id === planType);
   if (builtIn) {
     return {
       ...builtIn,
@@ -49,8 +74,8 @@ function resolvePlanDetails(planType, planAmount) {
     };
   }
   return {
-    ...SUBSCRIPTION_PLANS[0],
-    price: Number(planAmount) > 0 ? Number(planAmount) : SUBSCRIPTION_PLANS[0].price,
+    ...plans[0],
+    price: Number(planAmount) > 0 ? Number(planAmount) : plans[0].price,
   };
 }
 
@@ -452,6 +477,7 @@ export default function App() {
 /* ==================== 1. HOME PAGE ==================== */
 function HomePage({ onOpenSerial }) {
   const [serial, setSerial] = useState('');
+  const livePricing = getPricingConfig();
 
   const handleOpen = (e) => {
     e.preventDefault();
@@ -488,7 +514,7 @@ function HomePage({ onOpenSerial }) {
       <div className="grid sm:grid-cols-3 gap-5">
         {[
           { icon: Star, title: 'Smart Score Routing', desc: '3-question 5-star survey routes happy guests to Google Reviews and private feedback to the owner.' },
-          { icon: Layers, title: '2-Piece Multi-Floor Bundle (₹1,499)', desc: 'Place stands at Reception, Tables & Billing—manage both stands in one unified owner dashboard.' },
+          { icon: Layers, title: `2-Piece Multi-Floor Bundle (₹${livePricing.bundle2PcPrice.toLocaleString('en-IN')})`, desc: 'Place stands at Reception, Tables & Billing—manage both stands in one unified owner dashboard.' },
           { icon: ShieldCheck, title: 'DPDP 2023 Compliant', desc: 'Zero ad trackers, email-isolated RLS, double-OTP parental verification, and 15-day account recovery.' },
         ].map((item, idx) => (
           <div key={idx} className={`p-6 space-y-2.5 ${THEME.card}`}>
@@ -505,9 +531,143 @@ function HomePage({ onOpenSerial }) {
 }
 
 /* ==================== 2. GUEST RATING PAGE ==================== */
+const GUEST_UI_TEXT = {
+  en: {
+    ratePrompt: 'Rate 3 quick questions below',
+    q1: '1. Quality of Product / Service',
+    q2: '2. Staff Behavior & Speed',
+    q3: '3. Cleanliness & Overall Value',
+    aiHeader: 'AI Quick-Write Suggestions (Tap to Auto-Fill & Copy)',
+    refreshBtn: 'New 4 Reviews',
+    copied: 'Copied!',
+    placeholderLow: 'Tell us what went wrong so management can resolve it privately...',
+    placeholderHigh: 'Tap any AI suggestion above or write your review here (auto-copied for Google Reviews)...',
+    copyAgain: 'Copy text again',
+    submitting: 'Submitting...',
+    rateAll: 'Rate All 3 Questions to Continue',
+    submitLow: 'Submit Feedback',
+    submitHigh: 'Copy Review & Continue to Google Maps',
+    connectWith: 'Connect with',
+    thankYouTitle: 'Thank You for Your Visit!',
+    thankYouBody: (biz, stars) =>
+      `We truly appreciate your honest review for ${biz} (${stars}/15 stars). Your feedback has been shared directly with the owner so we can improve your next experience.`,
+    followUpLabel: 'Want the manager to reach out to resolve this? (Optional)',
+    followUpPlaceholder: 'Phone or Email (optional)',
+    sendBtn: 'Send',
+    contactSent: 'Contact details sent privately to management!',
+    closeDone: 'Feedback complete. You may now close this browser tab.',
+    closeBtn: 'Close Page',
+  },
+  hi: {
+    ratePrompt: 'नीचे दिए गए 3 आसान सवालों को रेट करें',
+    q1: '1. प्रोडक्ट / सर्विस की क्वालिटी',
+    q2: '2. स्टाफ का व्यवहार और सर्विस की स्पीड',
+    q3: '3. साफ-सफाई और कुल मिलाकर अनुभव',
+    aiHeader: 'AI रिव्यू सुझाव (चुनें और कॉपी करें)',
+    refreshBtn: 'नए 4 रिव्यू',
+    copied: 'कॉपी हो गया!',
+    placeholderLow: 'हमें बताएं क्या कमी रही ताकि मैनेजमेंट तुरंत सुधार कर सके...',
+    placeholderHigh: 'ऊपर दिए गए किसी भी AI रिव्यू पर टैप करें या अपना अनुभव लिखें (Google Reviews के लिए अपने आप कॉपी होगा)...',
+    copyAgain: 'दोबारा कॉपी करें',
+    submitting: 'सबमिट हो रहा है...',
+    rateAll: 'आगे बढ़ने के लिए तीनों सवालों को रेट करें',
+    submitLow: 'फीडबैक सबमिट करें',
+    submitHigh: 'रिव्यू कॉपी करें और Google Maps पर जाएं',
+    connectWith: 'जुड़ें:',
+    thankYouTitle: 'आपकी विज़िट के लिए धन्यवाद!',
+    thankYouBody: (biz, stars) =>
+      `${biz} के लिए आपके ईमानदार फीडबैक (${stars}/15 स्टार) के लिए बहुत-बहुत धन्यवाद। आपका संदेश सीधे ओनर को भेज दिया गया है ताकि अगली बार हम आपको और बेहतर सेवा दे सकें।`,
+    followUpLabel: 'क्या आप चाहते हैं कि मैनेजर आपसे संपर्क करे? (वैकल्पिक)',
+    followUpPlaceholder: 'फ़ोन नंबर या ईमेल (वैकल्पिक)',
+    sendBtn: 'भेजें',
+    contactSent: 'आपका संपर्क विवरण मैनेजमेंट को निजी रूप से भेज दिया गया है!',
+    closeDone: 'फीडबैक पूरा हुआ। अब आप यह टैब बंद कर सकते हैं।',
+    closeBtn: 'पेज बंद करें',
+  },
+  hinglish: {
+    ratePrompt: 'Neeche diye gaye 3 quick questions ko rate karein',
+    q1: '1. Product / Service ki Quality',
+    q2: '2. Staff ka Behaviour aur Service Speed',
+    q3: '3. Safai (Cleanliness) aur Overall Value',
+    aiHeader: 'AI Quick-Write Reviews (Tap karein aur Auto-Copy karein)',
+    refreshBtn: 'Naye 4 Reviews',
+    copied: 'Copy ho gaya!',
+    placeholderLow: 'Humein batayein kya kami rahi taaki management ise privately resolve kar sake...',
+    placeholderHigh: 'Upar kisi bhi AI review par tap karein ya apna review likhein (Google Reviews ke liye auto-copy hoga)...',
+    copyAgain: 'Phir se copy karein',
+    submitting: 'Submit ho raha hai...',
+    rateAll: 'Aage badhne ke liye teeno questions rate karein',
+    submitLow: 'Feedback Submit Karein',
+    submitHigh: 'Review Copy Karein & Google Maps par Jayein',
+    connectWith: 'Connect karein:',
+    thankYouTitle: 'Visit Karne Ke Liye Shukriya!',
+    thankYouBody: (biz, stars) =>
+      `${biz} ke liye aapke honest feedback (${stars}/15 stars) ka bahut-bahut shukriya. Aapka message directly owner ko bhej diya gaya hai taaki next time hum aur behtar service de sakein.`,
+    followUpLabel: 'Kya aap chahte hain ki manager aapse contact kare? (Optional)',
+    followUpPlaceholder: 'Phone ya Email (optional)',
+    sendBtn: 'Bhejein',
+    contactSent: 'Aapki contact details management ko privately bhej di gayi hain!',
+    closeDone: 'Feedback complete ho gaya hai. Ab aap ye tab close kar sakte hain.',
+    closeBtn: 'Page Close Karein',
+  },
+};
+
+function buildReviewPool(bizName, loc, lang) {
+  const place = loc ? ` (${loc})` : '';
+  if (lang === 'hi') {
+    return [
+      `${bizName}${place} में बहुत ही शानदार अनुभव रहा! क्वालिटी बेहतरीन है, स्टाफ का व्यवहार विनम्र है और साफ-सफाई का पूरा ध्यान रखा गया है। सभी को ज़रूर जाना चाहिए!`,
+      `${bizName} की सर्विस और टीम की मेहमाननवाज़ी देखकर दिल खुश हो गया। हर चीज़ समय पर और बढ़िया क्वालिटी की मिली। पूरी तरह 5 स्टार के लायक!`,
+      `${bizName}${place} वाकई इस इलाके की सबसे बेहतरीन जगहों में से एक है। शांत माहौल, तेज़ सर्विस और पैसा वसूल अनुभव। दोबारा ज़रूर आऊँगा!`,
+      `यहाँ की क्वालिटी और ग्राहकों के प्रति अपनापन लाजवाब है। ${bizName} ने हर उम्मीद को पूरा किया। मेरी तरफ़ से 5 स्टार रेटिंग!`,
+      `${bizName} में आकर बहुत अच्छा लगा। साफ-सुथरा वातावरण, मददगार स्टाफ और शानदार सर्विस। अपने दोस्तों और परिवार को भी ज़रूर बताऊँगा!`,
+      `बेहतरीन क्वालिटी, वाजिब दाम और बेहद तेज़ सर्विस! ${bizName}${place} का अनुभव हमेशा की तरह लाजवाब रहा।`,
+      `${bizName} की टीम हर ग्राहक का पूरा ख्याल रखती है। सर्विस में कोई देरी नहीं और क्वालिटी एकदम टॉप क्लास है। बहुत बढ़िया!`,
+      `अगर आप अच्छी सर्विस और भरोसेमंद क्वालिटी चाहते हैं तो ${bizName}${place} सबसे बेस्ट विकल्प है। 5 में से 5 स्टार!`,
+    ];
+  }
+  if (lang === 'hinglish') {
+    return [
+      `${bizName}${place} mein bahut hi shandaar experience raha! Quality ekdum top-notch hai, staff ka behaviour polite hai aur cleanliness bhi best hai. Highly recommended!`,
+      `${bizName} ki service aur team ki hospitality dekh kar dil khush ho gaya. Har cheez smooth, fast aur worth every rupee thi. 5 stars!`,
+      `${bizName}${place} is area ki best jagah hai! Quality consistently badhiya rehti hai aur staff bahut helpful hai. Next time phir zaroor aayenge.`,
+      `Quick service, welcoming atmosphere aur genuine customer care at ${bizName}. Har cheez bilkul perfect thi—meri taraf se 5 stars!`,
+      `${bizName} par visit karke bahut accha laga. Clean environment, polite staff aur zabardast quality. Friends aur family ko zaroor recommend karunga!`,
+      `Best quality, reasonable pricing aur super fast service! ${bizName}${place} ka overall experience ekdum lajawab raha.`,
+      `${bizName} ki team har customer ko bahut acche se attend karti hai. Zero waiting hassle aur top-class quality. Keep it up!`,
+      `Agar aapko best service aur reliable quality chahiye toh ${bizName}${place} definitely try karein. Full 5-star experience!`,
+    ];
+  }
+  return [
+    `Had a wonderful experience at ${bizName}${place}! Top-notch quality, polite staff, and great hygiene. Highly recommended!`,
+    `Really impressed by the service and friendliness of the team at ${bizName}. Everything was smooth, clean, and worth every rupee!`,
+    `One of the best places to visit! ${bizName}${place} delivers consistently great quality and warm hospitality. Will definitely come back again.`,
+    `Quick service, welcoming atmosphere, and genuine care for customers at ${bizName}. Five stars all the way!`,
+    `Visited ${bizName}${place} today and loved every bit of the experience. Courteous staff, spotless cleanliness, and great attention to detail!`,
+    `Consistent quality, fair pricing, and super prompt service at ${bizName}. Easily deserves a 5-star rating!`,
+    `The team at ${bizName} goes above and beyond to make guests feel welcome. Everything was handled smoothly and professionally.`,
+    `If you are looking for reliable quality and friendly service, ${bizName}${place} is the place to go. Truly a 5-star experience!`,
+  ];
+}
+
+function pickFourRandomReviews(bizName, loc, lang, excludeSet = new Set()) {
+  const pool = buildReviewPool(bizName, loc, lang);
+  const fresh = pool.filter((item) => !excludeSet.has(item));
+  const source = fresh.length >= 4 ? fresh : pool;
+  const shuffled = [...source];
+  for (let i = shuffled.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  return shuffled.slice(0, 4);
+}
+
 function GuestRatingPage({ slug }) {
   const [stand, setStand] = useState(null);
   const [loading, setLoading] = useState(true);
+
+  const [reviewLang, setReviewLang] = useState('en');
+  const [aiSuggestions, setAiSuggestions] = useState([]);
 
   const [q1, setQ1] = useState(0);
   const [q2, setQ2] = useState(0);
@@ -530,22 +690,42 @@ function GuestRatingPage({ slug }) {
     const loadStand = async () => {
       setLoading(true);
       const { data } = await supabase.rpc('get_public_stand_by_slug', { p_slug: slug });
-      setStand(Array.isArray(data) ? data[0] || null : data);
+      const resolved = Array.isArray(data) ? data[0] || null : data;
+      setStand(resolved);
+      if (resolved) {
+        setAiSuggestions(pickFourRandomReviews(resolved.business_name, resolved.location_label, 'en'));
+      }
       setLoading(false);
     };
     if (slug) loadStand();
   }, [slug]);
 
+  const handleLanguageSwitch = (nextLang) => {
+    if (nextLang === reviewLang) return;
+    setReviewLang(nextLang);
+    setSelectedPresetIdx(null);
+    if (stand) {
+      const nextFour = pickFourRandomReviews(stand.business_name, stand.location_label, nextLang);
+      setAiSuggestions(nextFour);
+      if (reviewText.trim()) {
+        setReviewText(nextFour[0] || '');
+        setSelectedPresetIdx(0);
+      }
+    }
+  };
+
+  const handleShuffleReviews = () => {
+    if (!stand) return;
+    const prevSet = new Set(aiSuggestions);
+    const nextFour = pickFourRandomReviews(stand.business_name, stand.location_label, reviewLang, prevSet);
+    setAiSuggestions(nextFour);
+    setSelectedPresetIdx(null);
+  };
+
   const totalStars = Number(q1 || 0) + Number(q2 || 0) + Number(q3 || 0);
   const allAnswered = q1 > 0 && q2 > 0 && q3 > 0;
   const isLowRating = totalStars < 8;
-
-  const getAiPresets = (bizName, loc) => [
-    `Had a wonderful experience at ${bizName}${loc ? ` (${loc})` : ''}! Top-notch quality, polite staff, and great hygiene. Highly recommended!`,
-    `Really impressed by the service and friendliness of the team at ${bizName}. Everything was smooth, clean, and worth every rupee!`,
-    `One of the best places to visit! ${bizName} delivers consistently great quality and warm hospitality. Will definitely come back again.`,
-    `Quick service, welcoming atmosphere, and genuine care for customers at ${bizName}. Five stars all the way!`,
-  ];
+  const ui = GUEST_UI_TEXT[reviewLang] || GUEST_UI_TEXT.en;
 
   const handleSelectPreset = async (text, idx) => {
     setSelectedPresetIdx(idx);
@@ -592,7 +772,7 @@ function GuestRatingPage({ slug }) {
     setErrorMsg('');
 
     const lowScore = totalStars < 8;
-    const breakdownSummary = `[Q1:${q1}/5, Q2:${q2}/5, Q3:${q3}/5 | Total:${totalStars}/15] ${reviewText.trim()}`;
+    const breakdownSummary = `[Q1:${q1}/5, Q2:${q2}/5, Q3:${q3}/5 | Total:${totalStars}/15 | Lang:${reviewLang.toUpperCase()}] ${reviewText.trim()}`;
 
     const { error } = await supabase.from('feedback_logs').insert({
       stand_id: stand.id,
@@ -652,12 +832,11 @@ function GuestRatingPage({ slug }) {
   }
 
   const questions = [
-    { label: '1. Quality of Product / Service', value: q1, setter: setQ1 },
-    { label: '2. Staff Behavior & Speed', value: q2, setter: setQ2 },
-    { label: '3. Cleanliness & Overall Value', value: q3, setter: setQ3 },
+    { label: ui.q1, value: q1, setter: setQ1 },
+    { label: ui.q2, value: q2, setter: setQ2 },
+    { label: ui.q3, value: q3, setter: setQ3 },
   ];
 
-  const presets = getAiPresets(stand.business_name, stand.location_label);
   const safeInstagram = sanitizeSocialUrl(stand.instagram_url, 'instagram');
   const safeWhatsapp = sanitizeSocialUrl(stand.whatsapp_url, 'whatsapp');
   const safeYoutube = sanitizeSocialUrl(stand.youtube_url, 'youtube');
@@ -671,39 +850,39 @@ function GuestRatingPage({ slug }) {
             <CheckCircle2 className="w-7 h-7" />
           </div>
           <div className="space-y-2">
-            <h1 className="text-xl font-extrabold text-white">Thank You for Your Visit!</h1>
+            <h1 className="text-xl font-extrabold text-white">{ui.thankYouTitle}</h1>
             <p className={`text-xs sm:text-sm leading-relaxed ${THEME.muted}`}>
-              We truly appreciate your honest review for <strong className={THEME.accentText}>{stand.business_name}</strong> ({totalStars}/15 stars). Your feedback has been shared directly with the owner so we can improve your next experience.
+              {ui.thankYouBody(stand.business_name, totalStars)}
             </p>
           </div>
 
           {!privateSaved ? (
             <form onSubmit={saveFollowUpContact} className="space-y-2.5 text-left pt-2 border-t border-white/15">
-              <label className={`block text-xs font-semibold ${THEME.muted}`}>Want the manager to reach out to resolve this? (Optional)</label>
+              <label className={`block text-xs font-semibold ${THEME.muted}`}>{ui.followUpLabel}</label>
               <div className="flex gap-2">
                 <input
                   type="text"
                   maxLength={120}
                   value={contact}
                   onChange={(e) => setContact(e.target.value)}
-                  placeholder="Phone or Email (optional)"
+                  placeholder={ui.followUpPlaceholder}
                   className={THEME.input}
                 />
                 <button type="submit" className={`px-4 py-2 rounded-xl text-xs shrink-0 ${THEME.primaryBtn}`}>
-                  Send
+                  {ui.sendBtn}
                 </button>
               </div>
             </form>
           ) : (
             <div className="p-3 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-bold">
-              Contact details sent privately to management!
+              {ui.contactSent}
             </div>
           )}
 
           <div className="pt-3 border-t border-white/15">
             {closedTabNotice ? (
               <div className="p-3 rounded-xl bg-stone-900 border border-white/15 text-stone-200 text-xs font-semibold">
-                Feedback complete. You may now close this browser tab.
+                {ui.closeDone}
               </div>
             ) : (
               <button
@@ -711,7 +890,7 @@ function GuestRatingPage({ slug }) {
                 onClick={closePageSafely}
                 className={`w-full py-3 px-4 rounded-xl text-xs ${THEME.primaryBtn}`}
               >
-                Close Page
+                {ui.closeBtn}
               </button>
             )}
           </div>
@@ -723,12 +902,39 @@ function GuestRatingPage({ slug }) {
   return (
     <div className="max-w-lg mx-auto my-8 px-4">
       <form onSubmit={handleSurveySubmit} className={`p-6 sm:p-8 space-y-5 ${THEME.card}`}>
+        {/* 3-Way Language Toggle (English | हिंदी | Hinglish) */}
+        <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
+          <span className={`text-[11px] font-bold inline-flex items-center gap-1 ${THEME.muted}`}>
+            <Globe className="w-3.5 h-3.5 text-amber-300" /> Language
+          </span>
+          <div className="inline-flex rounded-xl border border-white/20 bg-stone-900 p-0.5 text-[11px] font-bold">
+            {[
+              { id: 'en', label: 'English' },
+              { id: 'hi', label: 'हिंदी' },
+              { id: 'hinglish', label: 'Hinglish' },
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => handleLanguageSwitch(opt.id)}
+                className={`px-2.5 py-1 rounded-lg transition ${
+                  reviewLang === opt.id
+                    ? 'bg-amber-400 text-stone-950 font-extrabold'
+                    : 'text-stone-300 hover:text-white'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="text-center space-y-1.5">
           <span className={`text-[11px] font-mono uppercase tracking-wider px-3 py-0.5 rounded-full font-bold ${THEME.badgePill}`}>
             {stand.stand_slug} {stand.location_label ? `• ${stand.location_label}` : ''}
           </span>
           <h1 className="text-2xl font-extrabold pt-1 text-white">{stand.business_name}</h1>
-          <p className={`text-xs ${THEME.muted}`}>Rate 3 quick questions below ({totalStars}/15 Stars)</p>
+          <p className={`text-xs ${THEME.muted}`}>{ui.ratePrompt} ({totalStars}/15 Stars)</p>
         </div>
 
         <div className="space-y-3">
@@ -762,21 +968,30 @@ function GuestRatingPage({ slug }) {
         <div className="space-y-2.5 pt-1">
           {!isLowRating && (
             <>
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className={`text-xs font-bold flex items-center gap-1.5 ${THEME.accentText}`}>
-                  <Sparkles className="w-3.5 h-3.5" /> AI Quick-Write Suggestions (Tap to Auto-Fill &amp; Copy)
+                  <Sparkles className="w-3.5 h-3.5" /> {ui.aiHeader}
                 </label>
-                {copiedToast && (
-                  <span className="text-[11px] font-bold text-emerald-300 flex items-center gap-1">
-                    <Check className="w-3 h-3" /> Copied!
-                  </span>
-                )}
+                <div className="flex items-center gap-2">
+                  {copiedToast && (
+                    <span className="text-[11px] font-bold text-emerald-300 flex items-center gap-1">
+                      <Check className="w-3 h-3" /> {ui.copied}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleShuffleReviews}
+                    className="px-2.5 py-1 rounded-lg border border-amber-300/40 bg-amber-400/15 hover:bg-amber-400/25 text-amber-200 text-[11px] font-bold inline-flex items-center gap-1 transition"
+                  >
+                    <RefreshCw className="w-3 h-3" /> {ui.refreshBtn}
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-2">
-                {presets.map((preset, idx) => (
+                {aiSuggestions.map((preset, idx) => (
                   <button
-                    key={idx}
+                    key={`${reviewLang}-${idx}`}
                     type="button"
                     onClick={() => handleSelectPreset(preset, idx)}
                     className={`text-left p-3 rounded-2xl border text-xs transition ${
@@ -798,11 +1013,7 @@ function GuestRatingPage({ slug }) {
               maxLength={1000}
               value={reviewText}
               onChange={(e) => { setReviewText(e.target.value); setSelectedPresetIdx(null); }}
-              placeholder={
-                isLowRating
-                  ? 'Tell us what went wrong so management can resolve it privately...'
-                  : 'Tap any AI suggestion above or write your review here (auto-copied for Google Reviews)...'
-              }
+              placeholder={isLowRating ? ui.placeholderLow : ui.placeholderHigh}
               className={THEME.input}
             />
             {reviewText.trim() && !isLowRating && (
@@ -811,7 +1022,7 @@ function GuestRatingPage({ slug }) {
                 onClick={() => copyReviewToClipboard(reviewText)}
                 className={`mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold hover:underline ${THEME.accentText}`}
               >
-                <Copy className="w-3 h-3" /> Copy text again
+                <Copy className="w-3 h-3" /> {ui.copyAgain}
               </button>
             )}
           </div>
@@ -831,19 +1042,19 @@ function GuestRatingPage({ slug }) {
           className={`w-full py-3.5 rounded-2xl text-sm disabled:opacity-45 ${THEME.primaryBtn}`}
         >
           {submitting
-            ? 'Submitting...'
+            ? ui.submitting
             : !allAnswered
-            ? 'Rate All 3 Questions to Continue'
+            ? ui.rateAll
             : isLowRating
-            ? 'Submit Feedback'
-            : 'Copy Review & Continue to Google Maps'}
+            ? ui.submitLow
+            : ui.submitHigh}
         </button>
 
         {/* Stacked Social Connect Buttons (Instagram, WhatsApp, YouTube) */}
         {hasSocialLinks && (
           <div className="pt-3 border-t border-white/15 flex flex-col gap-2.5">
             <span className={`text-[11px] font-semibold text-center ${THEME.muted}`}>
-              Connect with {stand.business_name}
+              {ui.connectWith} {stand.business_name}
             </span>
 
             {safeInstagram && (
@@ -1661,6 +1872,20 @@ function SuperAdminDashboard({ session }) {
   const [payMethod, setPayMethod] = useState('CASH');
   const [selectedPlanId, setSelectedPlanId] = useState('PLAN_3M');
 
+  // Unified Plan & Stand Hardware Price Control State
+  const [pricingConfig, setPricingConfig] = useState(() => getPricingConfig());
+  const [priceControlModal, setPriceControlModal] = useState(false);
+  const [priceDraft, setPriceDraft] = useState(() => {
+    const cfg = getPricingConfig();
+    return {
+      PLAN_3M: cfg.plans.find((p) => p.id === 'PLAN_3M')?.price ?? 399,
+      PLAN_6M: cfg.plans.find((p) => p.id === 'PLAN_6M')?.price ?? 699,
+      PLAN_12M: cfg.plans.find((p) => p.id === 'PLAN_12M')?.price ?? 1199,
+      STAND_ONLY: cfg.plans.find((p) => p.id === 'STAND_ONLY')?.price ?? 799,
+      BUNDLE_2PC_PRICE: cfg.bundle2PcPrice ?? 1499,
+    };
+  });
+
   // Custom Plan Builder State (Assign New Stand)
   const [customPlanLabel, setCustomPlanLabel] = useState('Custom Plan');
   const [customPlanDays, setCustomPlanDays] = useState(30);
@@ -1669,7 +1894,7 @@ function SuperAdminDashboard({ session }) {
   // Bundle & Bulk Order Pricing State
   const [selectedForBundle, setSelectedForBundle] = useState([]);
   const [newBundleTitle, setNewBundleTitle] = useState('');
-  const [customBundlePrice, setCustomBundlePrice] = useState(BUNDLE_2PC_PRICE);
+  const [customBundlePrice, setCustomBundlePrice] = useState(() => getPricingConfig().bundle2PcPrice);
   const [customBundleDays, setCustomBundleDays] = useState(90);
 
   const [msg, setMsg] = useState('');
@@ -1692,6 +1917,27 @@ function SuperAdminDashboard({ session }) {
     expiry_date_input: '',
     is_active: true,
   });
+
+  const saveAllPlanAndStandPrices = (e) => {
+    e.preventDefault();
+    const cleaned = {
+      PLAN_3M: Math.max(0, Number(priceDraft.PLAN_3M) || 0),
+      PLAN_6M: Math.max(0, Number(priceDraft.PLAN_6M) || 0),
+      PLAN_12M: Math.max(0, Number(priceDraft.PLAN_12M) || 0),
+      STAND_ONLY: Math.max(0, Number(priceDraft.STAND_ONLY) || 0),
+      BUNDLE_2PC_PRICE: Math.max(0, Number(priceDraft.BUNDLE_2PC_PRICE) || 0),
+    };
+    try {
+      localStorage.setItem(PRICING_STORAGE_KEY, JSON.stringify(cleaned));
+    } catch {}
+    const updatedCfg = getPricingConfig();
+    setPricingConfig(updatedCfg);
+    setCustomBundlePrice(cleaned.BUNDLE_2PC_PRICE);
+    setPriceControlModal(false);
+    setMsg(
+      `Updated all prices: 3M ₹${cleaned.PLAN_3M} • 6M ₹${cleaned.PLAN_6M} • 12M ₹${cleaned.PLAN_12M} • New Stand ₹${cleaned.STAND_ONLY} • 2-Pc Bundle ₹${cleaned.BUNDLE_2PC_PRICE}`
+    );
+  };
 
   const sendActivationEmailReceipt = async (payload) => {
     try {
@@ -1765,7 +2011,7 @@ function SuperAdminDashboard({ session }) {
       planDaysToUse = safeDays;
       planPriceToUse = safePrice;
     } else {
-      const planObj = SUBSCRIPTION_PLANS.find((p) => p.id === selectedPlanId) || SUBSCRIPTION_PLANS[0];
+      const planObj = pricingConfig.plans.find((p) => p.id === selectedPlanId) || pricingConfig.plans[0];
       planTypeToSave = planObj.id;
       planLabelToUse = planObj.label;
       planDaysToUse = planObj.days;
@@ -1872,7 +2118,7 @@ function SuperAdminDashboard({ session }) {
       planTypeToSave = `CUSTOM_${safeDays}D_${safeTitle.replace(/\s+/g, '_')}`;
       planPriceToSave = safePrice;
     } else {
-      const planObj = SUBSCRIPTION_PLANS.find((p) => p.id === editForm.plan_type) || SUBSCRIPTION_PLANS[0];
+      const planObj = pricingConfig.plans.find((p) => p.id === editForm.plan_type) || pricingConfig.plans[0];
       planTypeToSave = planObj.id;
       planPriceToSave = planObj.price;
     }
@@ -2029,12 +2275,32 @@ function SuperAdminDashboard({ session }) {
         </div>
       )}
 
-      <div className={`p-6 sm:p-7 ${THEME.card}`}>
-        <span className={`text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full ${THEME.badgePill}`}>
-          Super Admin Console
-        </span>
-        <h1 className="text-2xl sm:text-3xl font-extrabold mt-2 text-white">Stand Assignment, Custom Plans, Bulk Bundles &amp; Approvals</h1>
-        <p className={`text-xs mt-1 ${THEME.muted}`}>Full platform control • Custom durations, custom pricing, bulk order bundles &amp; 15-day auto-purge active</p>
+      <div className={`p-6 sm:p-7 flex flex-wrap items-center justify-between gap-4 ${THEME.card}`}>
+        <div>
+          <span className={`text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full ${THEME.badgePill}`}>
+            Super Admin Console
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-extrabold mt-2 text-white">Stand Assignment, Custom Plans, Bulk Bundles &amp; Approvals</h1>
+          <p className={`text-xs mt-1 ${THEME.muted}`}>Full platform control • Custom durations, custom pricing, bulk order bundles &amp; 15-day auto-purge active</p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            const cfg = getPricingConfig();
+            setPriceDraft({
+              PLAN_3M: cfg.plans.find((p) => p.id === 'PLAN_3M')?.price ?? 399,
+              PLAN_6M: cfg.plans.find((p) => p.id === 'PLAN_6M')?.price ?? 699,
+              PLAN_12M: cfg.plans.find((p) => p.id === 'PLAN_12M')?.price ?? 1199,
+              STAND_ONLY: cfg.plans.find((p) => p.id === 'STAND_ONLY')?.price ?? 799,
+              BUNDLE_2PC_PRICE: cfg.bundle2PcPrice ?? 1499,
+            });
+            setPriceControlModal(true);
+          }}
+          className={`px-4 py-3 rounded-2xl text-xs sm:text-sm inline-flex items-center gap-2 shrink-0 ${THEME.primaryBtn}`}
+        >
+          <IndianRupee className="w-4 h-4" /> Plan &amp; Stand Pricing Control
+        </button>
       </div>
 
       {msg && (
@@ -2182,7 +2448,7 @@ function SuperAdminDashboard({ session }) {
             <div className="flex items-center gap-1.5">
               <span className="font-semibold">Plan:</span>
               <select value={selectedPlanId} onChange={(e) => setSelectedPlanId(e.target.value)} className={THEME.select}>
-                {SUBSCRIPTION_PLANS.map((p) => (
+                {pricingConfig.plans.map((p) => (
                   <option key={p.id} value={p.id}>{p.label} — ₹{p.price}</option>
                 ))}
                 <option value="CUSTOM">✨ Custom Plan (Custom Days &amp; Price)</option>
@@ -2228,10 +2494,10 @@ function SuperAdminDashboard({ session }) {
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <button
               type="button"
-              onClick={() => { setCustomBundlePrice(1499); setCustomBundleDays(90); }}
+              onClick={() => { setCustomBundlePrice(pricingConfig.bundle2PcPrice); setCustomBundleDays(90); }}
               className="px-2.5 py-1.5 rounded-lg bg-stone-900 border border-white/20 text-amber-300 font-bold"
             >
-              2-Pc Preset (₹1,499)
+              2-Pc Preset (₹{pricingConfig.bundle2PcPrice.toLocaleString('en-IN')})
             </button>
             <button
               type="button"
@@ -2268,7 +2534,7 @@ function SuperAdminDashboard({ session }) {
               min={0}
               value={customBundlePrice}
               onChange={(e) => setCustomBundlePrice(e.target.value)}
-              placeholder="1499"
+              placeholder={String(pricingConfig.bundle2PcPrice)}
               className={`${THEME.input} text-xs`}
             />
           </div>
@@ -2490,7 +2756,7 @@ function SuperAdminDashboard({ session }) {
               <div>
                 <label className="block font-bold mb-1 text-white">Plan</label>
                 <select value={editForm.plan_type} onChange={(e) => setEditForm({ ...editForm, plan_type: e.target.value })} className={`w-full ${THEME.select}`}>
-                  {SUBSCRIPTION_PLANS.map((p) => (
+                  {pricingConfig.plans.map((p) => (
                     <option key={p.id} value={p.id}>{p.label} — ₹{p.price}</option>
                   ))}
                   <option value="CUSTOM">✨ Custom Plan (Custom Days &amp; Price)</option>
@@ -2559,6 +2825,96 @@ function SuperAdminDashboard({ session }) {
           </form>
         </div>
       )}
+
+      {/* UNIFIED MASTER PLAN & STAND PRICING MODAL */}
+      {priceControlModal && (
+        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <form onSubmit={saveAllPlanAndStandPrices} className={`max-w-lg w-full p-6 space-y-4 ${THEME.card}`}>
+            <div className="flex justify-between items-center">
+              <h3 className="font-extrabold text-base text-white flex items-center gap-2">
+                <IndianRupee className={`w-4 h-4 ${THEME.accentText}`} /> Master Plan &amp; Stand Price Control
+              </h3>
+              <button type="button" onClick={() => setPriceControlModal(false)} className="p-1 rounded-lg hover:bg-white/15">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className={`text-xs ${THEME.muted}`}>
+              Update all subscription plan prices, new physical stand hardware price, and 2-piece bundle price from one place.
+            </p>
+
+            <div className="grid sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-bold mb-1 text-white">3 Months Plan Price (₹)</label>
+                <input
+                  type="number"
+                  min={0}
+                  required
+                  value={priceDraft.PLAN_3M}
+                  onChange={(e) => setPriceDraft({ ...priceDraft, PLAN_3M: e.target.value })}
+                  className={THEME.input}
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1 text-white">6 Months Plan Price (₹)</label>
+                <input
+                  type="number"
+                  min={0}
+                  required
+                  value={priceDraft.PLAN_6M}
+                  onChange={(e) => setPriceDraft({ ...priceDraft, PLAN_6M: e.target.value })}
+                  className={THEME.input}
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1 text-white">12 Months Plan Price (₹)</label>
+                <input
+                  type="number"
+                  min={0}
+                  required
+                  value={priceDraft.PLAN_12M}
+                  onChange={(e) => setPriceDraft({ ...priceDraft, PLAN_12M: e.target.value })}
+                  className={THEME.input}
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1 text-amber-300">New Physical Stand + 3M Price (₹)</label>
+                <input
+                  type="number"
+                  min={0}
+                  required
+                  value={priceDraft.STAND_ONLY}
+                  onChange={(e) => setPriceDraft({ ...priceDraft, STAND_ONLY: e.target.value })}
+                  className={THEME.input}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-bold mb-1 text-amber-300">2-Piece Multi-Stand Bundle Price (₹)</label>
+                <input
+                  type="number"
+                  min={0}
+                  required
+                  value={priceDraft.BUNDLE_2PC_PRICE}
+                  onChange={(e) => setPriceDraft({ ...priceDraft, BUNDLE_2PC_PRICE: e.target.value })}
+                  className={THEME.input}
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setPriceControlModal(false)}
+                className="px-4 py-2 rounded-xl border border-white/25 text-xs font-bold text-white"
+              >
+                Cancel
+              </button>
+              <button type="submit" className={`px-5 py-2 rounded-xl text-xs ${THEME.primaryBtn}`}>
+                Save All Prices
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
@@ -2597,6 +2953,8 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
   const [delOtpCode, setDelOtpCode] = useState('');
   const [delError, setDelError] = useState('');
   const [delBusy, setDelBusy] = useState(false);
+
+  const livePricing = getPricingConfig();
 
   const loadOwnerData = async () => {
     const userEmail = (session.user.email || '').trim().toLowerCase();
@@ -3285,7 +3643,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
 
             {/* Primary Software Renewal Plans (3M / 6M / 12M) */}
             <div className="grid grid-cols-3 gap-2.5">
-              {RENEWAL_ONLY_PLANS.map((plan) => (
+              {livePricing.renewalPlans.map((plan) => (
                 <button
                   key={plan.id}
                   type="button"
@@ -3326,32 +3684,32 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
             )}
 
             {/* Optional New Physical Stand + 3M Service */}
-            {HARDWARE_STAND_PLAN && (
+            {livePricing.hardwareStandPlan && (
               <div className="space-y-2 pt-1">
                 <button
                   type="button"
                   onClick={() => {
-                    setSelectedPlanId(HARDWARE_STAND_PLAN.id);
+                    setSelectedPlanId(livePricing.hardwareStandPlan.id);
                     setConfirmNewStandNeeded(false);
                   }}
                   className={`w-full p-3.5 rounded-2xl border text-left flex items-center justify-between transition ${
-                    selectedPlanId === HARDWARE_STAND_PLAN.id
+                    selectedPlanId === livePricing.hardwareStandPlan.id
                       ? 'border-amber-300 bg-amber-400/20 ring-1 ring-amber-300'
                       : 'border-white/15 bg-stone-900/80 hover:border-white/30'
                   }`}
                 >
                   <div>
                     <div className="text-xs font-extrabold text-white">
-                      Need a New Physical QR/NFC Stand? — {HARDWARE_STAND_PLAN.label}
+                      Need a New Physical QR/NFC Stand? — {livePricing.hardwareStandPlan.label}
                     </div>
                     <div className={`text-[11px] ${THEME.muted}`}>
                       Includes brand-new acrylic QR/NFC stand + 3 months software service
                     </div>
                   </div>
-                  <span className={`text-sm font-extrabold shrink-0 ${THEME.accentText}`}>₹{HARDWARE_STAND_PLAN.price}</span>
+                  <span className={`text-sm font-extrabold shrink-0 ${THEME.accentText}`}>₹{livePricing.hardwareStandPlan.price}</span>
                 </button>
 
-                {selectedPlanId === HARDWARE_STAND_PLAN.id && (
+                {selectedPlanId === livePricing.hardwareStandPlan.id && (
                   <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-400/15 border border-amber-300/40 text-xs text-amber-100 cursor-pointer">
                     <input
                       type="checkbox"
@@ -3360,7 +3718,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
                       className="mt-0.5 rounded text-amber-400"
                     />
                     <span>
-                      <strong>Yes, I require a new physical stand</strong> (₹799). If you already have your stand and only want to extend service, select <strong>3 Months (₹399)</strong> above instead.
+                      <strong>Yes, I require a new physical stand</strong> (₹{livePricing.hardwareStandPlan.price}). If you already have your stand and only want to extend service, select <strong>3 Months (₹{livePricing.renewalPlans[0]?.price ?? 399})</strong> above instead.
                     </span>
                   </label>
                 )}
@@ -3371,7 +3729,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
               <span className="font-bold flex items-center gap-1.5">
                 <Layers className="w-4 h-4 text-amber-300" /> 2-Piece Multi-Stand Bundle Offer
               </span>
-              <span className="font-extrabold text-amber-300">₹{BUNDLE_2PC_PRICE} (2 Stands)</span>
+              <span className="font-extrabold text-amber-300">₹{livePricing.bundle2PcPrice.toLocaleString('en-IN')} (2 Stands)</span>
             </div>
 
             <div className="grid grid-cols-2 gap-3 pt-1">
@@ -3561,6 +3919,13 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
 
 /* ==================== 6. COMPREHENSIVE DPDP 2023 PRIVACY POLICY & TERMS MODAL ==================== */
 function LegalModal({ type, onClose }) {
+  const livePricing = getPricingConfig();
+  const p3 = livePricing.plans.find((p) => p.id === 'PLAN_3M')?.price ?? 399;
+  const p6 = livePricing.plans.find((p) => p.id === 'PLAN_6M')?.price ?? 699;
+  const p12 = livePricing.plans.find((p) => p.id === 'PLAN_12M')?.price ?? 1199;
+  const pStand = livePricing.plans.find((p) => p.id === 'STAND_ONLY')?.price ?? 799;
+  const pBundle = livePricing.bundle2PcPrice;
+
   return (
     <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 z-50">
       <div className={`max-w-2xl w-full max-h-[85vh] overflow-y-auto p-6 sm:p-8 space-y-4 ${THEME.card}`}>
@@ -3600,7 +3965,7 @@ function LegalModal({ type, onClose }) {
 
         {type === 'refund' && (
           <div className={`text-xs sm:text-sm space-y-3 leading-relaxed ${THEME.muted}`}>
-            <p>Physical QR/NFC stands include transit-damage replacement. Software subscription plans (<strong className="text-white">3 Months ₹399</strong>, <strong className="text-white">6 Months ₹699</strong>, <strong className="text-white">12 Months ₹1,199</strong>, <strong className="text-white">New Stand + 3 Months Service ₹799</strong>, <strong className="text-white">2-Piece Bundle ₹1,499</strong>, or custom bulk plans) can be cancelled anytime in the Owner Dashboard via 8-digit OTP verification prior to the next billing cycle.</p>
+            <p>Physical QR/NFC stands include transit-damage replacement. Software subscription plans (<strong className="text-white">3 Months ₹{p3}</strong>, <strong className="text-white">6 Months ₹{p6}</strong>, <strong className="text-white">12 Months ₹{p12.toLocaleString('en-IN')}</strong>, <strong className="text-white">New Stand + 3 Months Service ₹{pStand}</strong>, <strong className="text-white">2-Piece Bundle ₹{pBundle.toLocaleString('en-IN')}</strong>, or custom bulk plans) can be cancelled anytime in the Owner Dashboard via 8-digit OTP verification prior to the next billing cycle.</p>
           </div>
         )}
 
