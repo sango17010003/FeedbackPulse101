@@ -16,13 +16,14 @@ const RESTAURANT_BG_URL =
 
 const PLANS_CATALOG_STORAGE_KEY = 'fp101_custom_plans_catalog_v1';
 
-// Pure helper to calculate duration in days, original price, discount, and final payable amount
+// Pure helper to calculate duration in days, original price, bundle price, discount target, and final payable amounts
 function computePlanMetrics({
   standPrice = 0,
   planAmount = 0,
   durationMonths = 3,
   bundlePrice = 0,
-  discountType = 'FLAT',
+  discountTarget = 'ORIGINAL', // 'ORIGINAL' | 'BUNDLE'
+  discountType = 'FLAT',       // 'FLAT' | 'PERCENT'
   discountValue = 0,
   extraFreeMonth = false,
 }) {
@@ -37,12 +38,19 @@ function computePlanMetrics({
   const totalDays = baseDays + bonusDays;
 
   const originalTotal = safeStandPrice + safePlanAmount;
+  const effectiveTarget = discountTarget === 'BUNDLE' && safeBundlePrice > 0 ? 'BUNDLE' : 'ORIGINAL';
+  const baseForDiscount = effectiveTarget === 'BUNDLE' ? safeBundlePrice : originalTotal;
+
   const rawDiscount =
     discountType === 'PERCENT'
-      ? Math.round((originalTotal * Math.min(100, safeDiscountVal)) / 100)
+      ? Math.round((baseForDiscount * Math.min(100, safeDiscountVal)) / 100)
       : safeDiscountVal;
-  const appliedDiscount = Math.min(originalTotal, rawDiscount);
-  const finalPrice = Math.max(0, originalTotal - appliedDiscount);
+  const appliedDiscount = Math.min(baseForDiscount, rawDiscount);
+
+  const finalPrice =
+    effectiveTarget === 'ORIGINAL' ? Math.max(0, originalTotal - appliedDiscount) : originalTotal;
+  const finalBundlePrice =
+    effectiveTarget === 'BUNDLE' ? Math.max(0, safeBundlePrice - appliedDiscount) : safeBundlePrice;
 
   return {
     standPrice: safeStandPrice,
@@ -52,6 +60,8 @@ function computePlanMetrics({
     bonusDays,
     totalDays,
     bundlePrice: safeBundlePrice,
+    finalBundlePrice,
+    discountTarget: effectiveTarget,
     discountType,
     discountValue: safeDiscountVal,
     appliedDiscount,
@@ -83,6 +93,10 @@ function resolvePlanDetails(planType, planAmount) {
   const catalog = getPlansCatalog();
   const matchedCatalog = catalog.find((p) => p.id === planType || p.code === planType);
   if (matchedCatalog) {
+    const resolvedBundleFinal =
+      matchedCatalog.finalBundlePrice !== undefined
+        ? matchedCatalog.finalBundlePrice
+        : matchedCatalog.bundlePrice || 0;
     return {
       id: matchedCatalog.id,
       label: matchedCatalog.name,
@@ -91,7 +105,9 @@ function resolvePlanDetails(planType, planAmount) {
       price: Number(planAmount) >= 0 && planAmount !== null ? Number(planAmount) : matchedCatalog.finalPrice,
       originalPrice: matchedCatalog.originalTotal,
       discountAmount: matchedCatalog.appliedDiscount,
-      bundlePrice: matchedCatalog.bundlePrice,
+      discountTarget: matchedCatalog.discountTarget || 'ORIGINAL',
+      bundleOriginalPrice: matchedCatalog.bundlePrice || 0,
+      bundlePrice: resolvedBundleFinal,
       extraFreeMonth: matchedCatalog.extraFreeMonth,
       badge: matchedCatalog.extraFreeMonth ? '+1 Month Free' : `${matchedCatalog.totalDays} Days`,
     };
@@ -108,6 +124,8 @@ function resolvePlanDetails(planType, planAmount) {
       price: Number(planAmount) >= 0 ? Number(planAmount) : 0,
       originalPrice: Number(planAmount) >= 0 ? Number(planAmount) : 0,
       discountAmount: 0,
+      discountTarget: 'ORIGINAL',
+      bundleOriginalPrice: 0,
       bundlePrice: 0,
       extraFreeMonth: false,
       badge: `${days} Days`,
@@ -121,6 +139,8 @@ function resolvePlanDetails(planType, planAmount) {
     price: Number(planAmount) >= 0 ? Number(planAmount) : 0,
     originalPrice: Number(planAmount) >= 0 ? Number(planAmount) : 0,
     discountAmount: 0,
+    discountTarget: 'ORIGINAL',
+    bundleOriginalPrice: 0,
     bundlePrice: 0,
     extraFreeMonth: false,
     badge: 'Active Plan',
@@ -526,7 +546,10 @@ export default function App() {
 function HomePage({ onOpenSerial }) {
   const [serial, setSerial] = useState('');
   const catalog = getPlansCatalog();
-  const featuredBundlePlan = catalog.find((p) => p.bundlePrice > 0);
+  const featuredBundlePlan = catalog.find((p) => (p.finalBundlePrice ?? p.bundlePrice) > 0);
+  const featuredBundleDisplay = featuredBundlePlan
+    ? (featuredBundlePlan.finalBundlePrice ?? featuredBundlePlan.bundlePrice)
+    : 0;
 
   const handleOpen = (e) => {
     e.preventDefault();
@@ -565,8 +588,8 @@ function HomePage({ onOpenSerial }) {
           { icon: Star, title: 'Smart Score Routing', desc: '3-question 5-star survey routes happy guests to Google Reviews and private feedback to the owner.' },
           {
             icon: Layers,
-            title: featuredBundlePlan
-              ? `Multi-Floor Bundle Packs (₹${featuredBundlePlan.bundlePrice.toLocaleString('en-IN')})`
+            title: featuredBundleDisplay > 0
+              ? `Multi-Floor Bundle Packs (₹${featuredBundleDisplay.toLocaleString('en-IN')})`
               : 'Flexible Custom & Multi-Floor Bundles',
             desc: 'Place stands at Reception, Tables & Billing—manage all stands in one unified owner dashboard.',
           },
@@ -1933,13 +1956,14 @@ function SuperAdminDashboard({ session }) {
     return existing[0]?.id || 'CUSTOM';
   });
 
-  // Super Admin New Plan & Offer Builder Panel State
+  // Super Admin New Plan & Offer Builder Panel State (Bundle set first, then choose where discount applies)
   const [planBuilderOpen, setPlanBuilderOpen] = useState(true);
   const [newPlanName, setNewPlanName] = useState('');
   const [newPlanStandPrice, setNewPlanStandPrice] = useState(0);
   const [newPlanAmount, setNewPlanAmount] = useState(399);
   const [newPlanMonths, setNewPlanMonths] = useState(3);
   const [newPlanBundlePrice, setNewPlanBundlePrice] = useState(0);
+  const [newPlanDiscountTarget, setNewPlanDiscountTarget] = useState('ORIGINAL'); // 'ORIGINAL' | 'BUNDLE'
   const [newPlanDiscountType, setNewPlanDiscountType] = useState('FLAT');
   const [newPlanDiscountValue, setNewPlanDiscountValue] = useState(0);
   const [newPlanExtraFreeMonth, setNewPlanExtraFreeMonth] = useState(false);
@@ -1952,10 +1976,12 @@ function SuperAdminDashboard({ session }) {
   const [customPlanDiscount, setCustomPlanDiscount] = useState(0);
   const [customPlanFreeMonth, setCustomPlanFreeMonth] = useState(false);
 
-  // Bundle & Bulk Order Pricing State
+  // Bundle & Bulk Order Pricing State (Set bundle price first, then discount on bundle price)
   const [selectedForBundle, setSelectedForBundle] = useState([]);
   const [newBundleTitle, setNewBundleTitle] = useState('');
   const [customBundlePrice, setCustomBundlePrice] = useState(0);
+  const [bundleDiscountType, setBundleDiscountType] = useState('FLAT');
+  const [bundleDiscountValue, setBundleDiscountValue] = useState(0);
   const [customBundleMonths, setCustomBundleMonths] = useState(3);
   const [customBundleFreeMonth, setCustomBundleFreeMonth] = useState(false);
 
@@ -1986,6 +2012,7 @@ function SuperAdminDashboard({ session }) {
     planAmount: newPlanAmount,
     durationMonths: newPlanMonths,
     bundlePrice: newPlanBundlePrice,
+    discountTarget: newPlanDiscountTarget,
     discountType: newPlanDiscountType,
     discountValue: newPlanDiscountValue,
     extraFreeMonth: newPlanExtraFreeMonth,
@@ -1997,10 +2024,21 @@ function SuperAdminDashboard({ session }) {
     planAmount: customPlanPrice,
     durationMonths: customPlanMonths,
     bundlePrice: 0,
+    discountTarget: 'ORIGINAL',
     discountType: 'FLAT',
     discountValue: customPlanDiscount,
     extraFreeMonth: customPlanFreeMonth,
   });
+
+  // Live preview for Bundle Builder discount on Bundle Price
+  const safeBundleOrig = Math.max(0, Number(customBundlePrice) || 0);
+  const safeBundleDiscInput = Math.max(0, Number(bundleDiscountValue) || 0);
+  const rawBundleDisc =
+    bundleDiscountType === 'PERCENT'
+      ? Math.round((safeBundleOrig * Math.min(100, safeBundleDiscInput)) / 100)
+      : safeBundleDiscInput;
+  const appliedBundleDiscount = Math.min(safeBundleOrig, rawBundleDisc);
+  const finalDiscountedBundlePrice = Math.max(0, safeBundleOrig - appliedBundleDiscount);
 
   const handleCreateNewCatalogPlan = (e) => {
     e.preventDefault();
@@ -2024,14 +2062,22 @@ function SuperAdminDashboard({ session }) {
     setSelectedPlanId(planId);
     if (livePlanPreview.bundlePrice > 0) {
       setCustomBundlePrice(livePlanPreview.bundlePrice);
+      if (livePlanPreview.discountTarget === 'BUNDLE' && livePlanPreview.appliedDiscount > 0) {
+        setBundleDiscountType(livePlanPreview.discountType);
+        setBundleDiscountValue(livePlanPreview.discountValue);
+      } else {
+        setBundleDiscountValue(0);
+      }
       setCustomBundleMonths(livePlanPreview.durationMonths);
     }
     setNewPlanName('');
-    setMsg(
-      `Created plan "${safeTitle}" (${livePlanPreview.totalDays} days) • Original ₹${livePlanPreview.originalTotal} → Final ₹${livePlanPreview.finalPrice}${
-        livePlanPreview.appliedDiscount > 0 ? ` (Saved ₹${livePlanPreview.appliedDiscount})` : ''
-      }`
-    );
+    const discountSummary =
+      livePlanPreview.appliedDiscount > 0
+        ? livePlanPreview.discountTarget === 'BUNDLE'
+          ? ` • Bundle ₹${livePlanPreview.bundlePrice} → ₹${livePlanPreview.finalBundlePrice} (Saved ₹${livePlanPreview.appliedDiscount})`
+          : ` • Original ₹${livePlanPreview.originalTotal} → ₹${livePlanPreview.finalPrice} (Saved ₹${livePlanPreview.appliedDiscount})`
+        : ` • Total ₹${livePlanPreview.finalPrice}`;
+    setMsg(`Created plan "${safeTitle}" (${livePlanPreview.totalDays} days)${discountSummary}`);
   };
 
   const handleDeleteCatalogPlan = (planId) => {
@@ -2301,10 +2347,10 @@ function SuperAdminDashboard({ session }) {
 
   const createBundleFromSelected = async () => {
     if (!newBundleTitle.trim() || selectedForBundle.length === 0) return;
-    const totalBundlePrice = Math.max(0, Number(customBundlePrice) || 0);
-    const perStandAmount = Math.round(totalBundlePrice / selectedForBundle.length);
+    const perStandAmount = Math.round(finalDiscountedBundlePrice / selectedForBundle.length);
     const cleanTitle = newBundleTitle.trim();
-    const formattedBundleLabel = `${cleanTitle} (${selectedForBundle.length}-Pc ₹${totalBundlePrice}${customBundleFreeMonth ? ' +1M Free' : ''})`;
+    const discountNote = appliedBundleDiscount > 0 ? ` (Was ₹${safeBundleOrig}, Off ₹${appliedBundleDiscount})` : '';
+    const formattedBundleLabel = `${cleanTitle} (${selectedForBundle.length}-Pc ₹${finalDiscountedBundlePrice}${discountNote}${customBundleFreeMonth ? ' +1M Free' : ''})`;
     const customBundlePlanType = `CUSTOM_${bundleTotalDays}D_Bulk_${selectedForBundle.length}Pc`;
     const nextExpiryIso = new Date(Date.now() + bundleTotalDays * 24 * 60 * 60 * 1000).toISOString();
 
@@ -2393,7 +2439,7 @@ function SuperAdminDashboard({ session }) {
             Super Admin Console
           </span>
           <h1 className="text-2xl sm:text-3xl font-extrabold mt-2 text-white">Plan Builder, Stand Assignment, Bulk Bundles &amp; Approvals</h1>
-          <p className={`text-xs mt-1 ${THEME.muted}`}>All legacy presets removed • Create custom plans with stand price, month-to-days conversion, discounts &amp; +1 month free service</p>
+          <p className={`text-xs mt-1 ${THEME.muted}`}>Set stand price, plan price &amp; bundle price first, then apply discount on either Original Price or Bundle Price</p>
         </div>
 
         <button
@@ -2421,7 +2467,7 @@ function SuperAdminDashboard({ session }) {
                 <Tag className={`w-4 h-4 ${THEME.accentText}`} /> Create New Plan, Stand Rate, Bundle &amp; Discount Offer
               </h2>
               <p className={`text-xs ${THEME.muted}`}>
-                Enter duration in months (auto-converted to days), set stand + plan prices, apply a discount, or add 1 month free extra service.
+                1. Set Stand Price, Plan Amount, Months (→ Days) &amp; Bundle Price • 2. Choose whether to apply discount on <strong>Original Price</strong> or <strong>Bundle Price</strong>.
               </p>
             </div>
 
@@ -2440,6 +2486,7 @@ function SuperAdminDashboard({ session }) {
           </div>
 
           <form onSubmit={handleCreateNewCatalogPlan} className="space-y-4">
+            {/* Step 1: Base Prices, Months-to-Days & Bundle Price */}
             <div className="grid sm:grid-cols-3 gap-3 text-xs">
               <div>
                 <label className="block font-bold mb-1 text-white">Plan Name</label>
@@ -2499,21 +2546,74 @@ function SuperAdminDashboard({ session }) {
                 </span>
               </div>
 
-              <div>
-                <label className="block font-bold mb-1 text-white">Bundle Price Option (₹ Optional)</label>
+              <div className="sm:col-span-2">
+                <label className="block font-bold mb-1 text-amber-300">
+                  Step 1 — Set Bundle Price First (₹ Optional, e.g. for 2-Pc or Multi-Stand Pack)
+                </label>
                 <input
                   type="number"
                   min={0}
                   value={newPlanBundlePrice}
-                  onChange={(e) => setNewPlanBundlePrice(e.target.value)}
-                  placeholder="e.g. 1499 for multi-stand bundle"
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setNewPlanBundlePrice(nextVal);
+                    if (Number(nextVal) <= 0 && newPlanDiscountTarget === 'BUNDLE') {
+                      setNewPlanDiscountTarget('ORIGINAL');
+                    }
+                  }}
+                  placeholder="Enter Bundle Price first (e.g. 1499) if you want to give discount on Bundle Price"
                   className={THEME.input}
                 />
               </div>
+            </div>
 
-              <div>
-                <label className="block font-bold mb-1 text-white">Discount Option</label>
-                <div className="flex gap-1.5">
+            {/* Step 2: Choose Where to Apply Discount (Original Price vs Bundle Price) + Discount Amount */}
+            <div className={`p-4 grid sm:grid-cols-2 gap-4 items-center ${THEME.subCard}`}>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-extrabold text-amber-300">
+                  Step 2 — Where do you want to give the discount?
+                </label>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setNewPlanDiscountTarget('ORIGINAL')}
+                    className={`py-2.5 px-3 rounded-xl border font-bold text-left transition ${
+                      livePlanPreview.discountTarget === 'ORIGINAL'
+                        ? 'border-amber-300 bg-amber-400/25 text-white ring-1 ring-amber-300'
+                        : 'border-white/20 bg-stone-950 text-stone-300 hover:text-white'
+                    }`}
+                  >
+                    <div>On Original Price</div>
+                    <div className="text-[10px] text-stone-300 font-normal">
+                      Stand + Plan (₹{livePlanPreview.originalTotal.toLocaleString('en-IN')})
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={livePlanPreview.bundlePrice <= 0}
+                    onClick={() => setNewPlanDiscountTarget('BUNDLE')}
+                    className={`py-2.5 px-3 rounded-xl border font-bold text-left transition disabled:opacity-40 ${
+                      livePlanPreview.discountTarget === 'BUNDLE'
+                        ? 'border-amber-300 bg-amber-400/25 text-white ring-1 ring-amber-300'
+                        : 'border-white/20 bg-stone-950 text-stone-300 hover:text-white'
+                    }`}
+                  >
+                    <div>On Bundle Price</div>
+                    <div className="text-[10px] text-stone-300 font-normal">
+                      {livePlanPreview.bundlePrice > 0
+                        ? `Bundle (₹${livePlanPreview.bundlePrice.toLocaleString('en-IN')})`
+                        : 'Set Bundle Price above first'}
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-extrabold text-white">
+                  Discount on {livePlanPreview.discountTarget === 'BUNDLE' ? 'Bundle Price' : 'Original Price'}
+                </label>
+                <div className="flex gap-2">
                   <select
                     value={newPlanDiscountType}
                     onChange={(e) => setNewPlanDiscountType(e.target.value)}
@@ -2527,7 +2627,7 @@ function SuperAdminDashboard({ session }) {
                     min={0}
                     value={newPlanDiscountValue}
                     onChange={(e) => setNewPlanDiscountValue(e.target.value)}
-                    placeholder={newPlanDiscountType === 'PERCENT' ? 'e.g. 15' : 'e.g. 100'}
+                    placeholder={newPlanDiscountType === 'PERCENT' ? 'e.g. 15' : 'e.g. 200'}
                     className={THEME.input}
                   />
                 </div>
@@ -2536,43 +2636,67 @@ function SuperAdminDashboard({ session }) {
 
             {/* Admin Live Original Price vs Discounted Price Summary Bar */}
             <div className={`p-4 flex flex-wrap items-center justify-between gap-4 ${THEME.subCard}`}>
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <div className="text-[11px] uppercase tracking-wider font-bold text-stone-400">
-                  Admin Price &amp; Validity Breakdown
+                  Admin Live Price &amp; Validity Breakdown
                 </div>
-                <div className="flex flex-wrap items-baseline gap-3">
-                  {livePlanPreview.appliedDiscount > 0 ? (
-                    <>
-                      <span className="text-sm font-bold text-rose-300 line-through">
-                        ₹{livePlanPreview.originalTotal.toLocaleString('en-IN')}
-                      </span>
-                      <span className="text-2xl font-extrabold text-emerald-300">
+
+                <div className="flex flex-wrap items-center gap-4">
+                  {/* Single / Original Price Display */}
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-stone-400 block">Single Stand + Plan</span>
+                    {livePlanPreview.appliedDiscount > 0 && livePlanPreview.discountTarget === 'ORIGINAL' ? (
+                      <div className="flex items-baseline gap-2">
+                        <span className="text-sm font-bold text-rose-300 line-through">
+                          ₹{livePlanPreview.originalTotal.toLocaleString('en-IN')}
+                        </span>
+                        <span className="text-2xl font-extrabold text-emerald-300">
+                          ₹{livePlanPreview.finalPrice.toLocaleString('en-IN')}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[10px] font-bold">
+                          -₹{livePlanPreview.appliedDiscount.toLocaleString('en-IN')} Off
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="text-2xl font-extrabold text-amber-300">
                         ₹{livePlanPreview.finalPrice.toLocaleString('en-IN')}
                       </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold">
-                        Discount: -₹{livePlanPreview.appliedDiscount.toLocaleString('en-IN')}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="text-2xl font-extrabold text-amber-300">
-                      ₹{livePlanPreview.finalPrice.toLocaleString('en-IN')}
+                    )}
+                  </div>
+
+                  {/* Bundle Price Display (when configured) */}
+                  {livePlanPreview.bundlePrice > 0 && (
+                    <div className="pl-4 border-l border-white/15">
+                      <span className="text-[10px] uppercase font-bold text-stone-400 block">Bundle Price</span>
+                      {livePlanPreview.appliedDiscount > 0 && livePlanPreview.discountTarget === 'BUNDLE' ? (
+                        <div className="flex items-baseline gap-2">
+                          <span className="text-sm font-bold text-rose-300 line-through">
+                            ₹{livePlanPreview.bundlePrice.toLocaleString('en-IN')}
+                          </span>
+                          <span className="text-2xl font-extrabold text-emerald-300">
+                            ₹{livePlanPreview.finalBundlePrice.toLocaleString('en-IN')}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[10px] font-bold">
+                            -₹{livePlanPreview.appliedDiscount.toLocaleString('en-IN')} Off Bundle
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-2xl font-extrabold text-amber-300">
+                          ₹{livePlanPreview.finalBundlePrice.toLocaleString('en-IN')}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="text-xs text-stone-200 font-semibold">
+                  Stand ₹{livePlanPreview.standPrice} + Plan ₹{livePlanPreview.planAmount} •{' '}
+                  <strong className="text-white">{livePlanPreview.totalDays} Days Total</strong>
+                  {livePlanPreview.extraFreeMonth && (
+                    <span className="ml-2 px-2 py-0.5 rounded-full bg-amber-400/25 border border-amber-300/40 text-amber-200 text-[10px] font-bold">
+                      Includes +1 Month (30d) Free!
                     </span>
                   )}
-
-                  <span className="text-xs text-stone-200 font-semibold">
-                    • Stand ₹{livePlanPreview.standPrice} + Plan ₹{livePlanPreview.planAmount} •{' '}
-                    <strong className="text-white">{livePlanPreview.totalDays} Days Total</strong>
-                    {livePlanPreview.extraFreeMonth && (
-                      <span className="ml-1.5 px-2 py-0.5 rounded-full bg-amber-400/25 border border-amber-300/40 text-amber-200 text-[10px] font-bold">
-                        Includes +1 Month (30d) Free!
-                      </span>
-                    )}
-                    {livePlanPreview.bundlePrice > 0 && (
-                      <span className="ml-1.5 text-amber-300">
-                        • Bundle Rate: ₹{livePlanPreview.bundlePrice.toLocaleString('en-IN')}
-                      </span>
-                    )}
-                  </span>
                 </div>
               </div>
 
@@ -2595,48 +2719,69 @@ function SuperAdminDashboard({ session }) {
 
             {plansCatalog.length > 0 && (
               <div className="grid sm:grid-cols-3 gap-3">
-                {plansCatalog.map((plan) => (
-                  <div key={plan.id} className={`p-4 space-y-2 relative ${THEME.subCard}`}>
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="font-extrabold text-sm text-white">{plan.name}</div>
-                        <div className="text-[11px] text-stone-300">
-                          {plan.durationMonths} Mo ({plan.totalDays} Days)
-                          {plan.extraFreeMonth && <span className="text-emerald-300 font-bold"> • +1M Free</span>}
+                {plansCatalog.map((plan) => {
+                  const hasOrigDisc = plan.appliedDiscount > 0 && (plan.discountTarget || 'ORIGINAL') === 'ORIGINAL';
+                  const hasBundleDisc = plan.appliedDiscount > 0 && plan.discountTarget === 'BUNDLE';
+                  const displayFinalBundle = plan.finalBundlePrice ?? plan.bundlePrice;
+                  return (
+                    <div key={plan.id} className={`p-4 space-y-2 relative ${THEME.subCard}`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-extrabold text-sm text-white">{plan.name}</div>
+                          <div className="text-[11px] text-stone-300">
+                            {plan.durationMonths} Mo ({plan.totalDays} Days)
+                            {plan.extraFreeMonth && <span className="text-emerald-300 font-bold"> • +1M Free</span>}
+                          </div>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCatalogPlan(plan.id)}
+                          title="Remove Plan"
+                          className="p-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteCatalogPlan(plan.id)}
-                        title="Remove Plan"
-                        className="p-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
 
-                    <div className="flex items-baseline gap-2 pt-1">
-                      {plan.appliedDiscount > 0 && (
-                        <span className="text-xs line-through text-rose-300 font-bold">
-                          ₹{plan.originalTotal.toLocaleString('en-IN')}
+                      <div className="flex items-baseline gap-2 pt-1">
+                        {hasOrigDisc && (
+                          <span className="text-xs line-through text-rose-300 font-bold">
+                            ₹{plan.originalTotal.toLocaleString('en-IN')}
+                          </span>
+                        )}
+                        <span className="text-lg font-extrabold text-amber-300">
+                          ₹{plan.finalPrice.toLocaleString('en-IN')}
                         </span>
-                      )}
-                      <span className="text-lg font-extrabold text-amber-300">
-                        ₹{plan.finalPrice.toLocaleString('en-IN')}
-                      </span>
-                      {plan.appliedDiscount > 0 && (
-                        <span className="text-[10px] font-bold text-emerald-300">
-                          (Save ₹{plan.appliedDiscount})
-                        </span>
-                      )}
-                    </div>
+                        {hasOrigDisc && (
+                          <span className="text-[10px] font-bold text-emerald-300">
+                            (Save ₹{plan.appliedDiscount})
+                          </span>
+                        )}
+                      </div>
 
-                    <div className="text-[10px] text-stone-400">
-                      Stand: ₹{plan.standPrice} • Plan: ₹{plan.planAmount}
-                      {plan.bundlePrice > 0 ? ` • Bundle: ₹${plan.bundlePrice}` : ''}
+                      {plan.bundlePrice > 0 && (
+                        <div className="text-xs font-bold text-stone-200 flex items-baseline gap-1.5">
+                          <span className="text-[10px] text-stone-400">Bundle:</span>
+                          {hasBundleDisc && (
+                            <span className="line-through text-rose-300 text-[11px]">
+                              ₹{plan.bundlePrice.toLocaleString('en-IN')}
+                            </span>
+                          )}
+                          <span className="text-emerald-300">
+                            ₹{displayFinalBundle.toLocaleString('en-IN')}
+                          </span>
+                          {hasBundleDisc && (
+                            <span className="text-[10px] text-emerald-300">(Save ₹{plan.appliedDiscount})</span>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="text-[10px] text-stone-400">
+                        Stand: ₹{plan.standPrice} • Plan: ₹{plan.planAmount}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -2828,7 +2973,9 @@ function SuperAdminDashboard({ session }) {
                 {plansCatalog.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} ({p.totalDays}d) — ₹{p.finalPrice}
-                    {p.appliedDiscount > 0 ? ` (Was ₹${p.originalTotal})` : ''}
+                    {p.appliedDiscount > 0 && (p.discountTarget || 'ORIGINAL') === 'ORIGINAL'
+                      ? ` (Was ₹${p.originalTotal})`
+                      : ''}
                   </option>
                 ))}
                 <option value="CUSTOM">✨ One-Time Custom Plan (Months, Stand, Discount &amp; +1M Free)</option>
@@ -2859,7 +3006,7 @@ function SuperAdminDashboard({ session }) {
         </div>
       </form>
 
-      {/* Bundle & Bulk Order Pricing Builder */}
+      {/* Bundle & Bulk Order Pricing Builder (Set Bundle Price First, Then Discount on Bundle Price) */}
       <div className={`p-5 space-y-3 ${THEME.card}`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5">
@@ -2868,7 +3015,7 @@ function SuperAdminDashboard({ session }) {
               <span>Bundle &amp; Bulk Order Builder ({selectedForBundle.length} stands selected)</span>
             </div>
             <p className={`text-[11px] ${THEME.muted}`}>
-              Select 2 or more stands below to create a custom bundle pack with custom total price, months-to-days validity &amp; optional +1 month free.
+              1. Select stands below &amp; set Total Bundle Price first • 2. Apply discount on Bundle Price &amp; optional +1 month free.
             </p>
           </div>
           <button
@@ -2885,7 +3032,7 @@ function SuperAdminDashboard({ session }) {
           </button>
         </div>
 
-        <div className="grid sm:grid-cols-4 gap-2.5 items-end">
+        <div className="grid sm:grid-cols-5 gap-2.5 items-end">
           <div>
             <label className="block text-[11px] font-bold mb-1 text-stone-300">Bundle / Bulk Name</label>
             <input
@@ -2897,7 +3044,7 @@ function SuperAdminDashboard({ session }) {
             />
           </div>
           <div>
-            <label className="block text-[11px] font-bold mb-1 text-stone-300">Total Bundle Price (₹)</label>
+            <label className="block text-[11px] font-bold mb-1 text-amber-300">1. Set Bundle Price (₹)</label>
             <input
               type="number"
               min={0}
@@ -2906,6 +3053,27 @@ function SuperAdminDashboard({ session }) {
               placeholder="e.g. 1499"
               className={`${THEME.input} text-xs`}
             />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold mb-1 text-emerald-300">2. Discount on Bundle</label>
+            <div className="flex gap-1">
+              <select
+                value={bundleDiscountType}
+                onChange={(e) => setBundleDiscountType(e.target.value)}
+                className={THEME.select}
+              >
+                <option value="FLAT">₹</option>
+                <option value="PERCENT">%</option>
+              </select>
+              <input
+                type="number"
+                min={0}
+                value={bundleDiscountValue}
+                onChange={(e) => setBundleDiscountValue(e.target.value)}
+                placeholder="0"
+                className={`${THEME.input} text-xs`}
+              />
+            </div>
           </div>
           <div>
             <label className="block text-[11px] font-bold mb-1 text-stone-300">
@@ -2927,9 +3095,25 @@ function SuperAdminDashboard({ session }) {
             disabled={selectedForBundle.length === 0 || !newBundleTitle.trim()}
             className={`py-2.5 px-4 rounded-xl text-xs disabled:opacity-45 ${THEME.primaryBtn}`}
           >
-            Create Bundle ({selectedForBundle.length} Stands • ₹{customBundlePrice})
+            Create Bundle (₹{finalDiscountedBundlePrice})
           </button>
         </div>
+
+        {safeBundleOrig > 0 && (
+          <div className="text-xs text-stone-200 font-semibold pt-1">
+            Bundle Summary: Original Bundle{' '}
+            {appliedBundleDiscount > 0 ? (
+              <>
+                <span className="line-through text-rose-300">₹{safeBundleOrig.toLocaleString('en-IN')}</span> → Final Bundle{' '}
+                <strong className="text-emerald-300">₹{finalDiscountedBundlePrice.toLocaleString('en-IN')}</strong>{' '}
+                <span className="text-emerald-300">(Saved ₹{appliedBundleDiscount.toLocaleString('en-IN')})</span>
+              </>
+            ) : (
+              <strong className="text-amber-300">₹{safeBundleOrig.toLocaleString('en-IN')}</strong>
+            )}{' '}
+            • Validity: <strong className="text-white">{bundleTotalDays} Days</strong>
+          </div>
+        )}
       </div>
 
       <div className="space-y-3">
@@ -3910,7 +4094,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
         )}
       </section>
 
-      {/* MODAL 1: Subscription Renewal (Uses Only Super Admin Created Plans & Assigned Stand Plan) */}
+      {/* MODAL 1: Subscription Renewal (Uses Super Admin Created Plans & Assigned Stand Plan) */}
       {payStand && (
         <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 z-50">
           <div className={`max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 ${THEME.card}`}>
@@ -3955,32 +4139,46 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
               <div className="grid sm:grid-cols-2 gap-2.5">
                 {plansCatalog
                   .filter((p) => p.id !== assignedStandPlan?.id)
-                  .map((plan) => (
-                    <button
-                      key={plan.id}
-                      type="button"
-                      onClick={() => setSelectedPlanId(plan.id)}
-                      className={`p-3 rounded-2xl border text-left space-y-1 transition ${
-                        selectedPlanId === plan.id
-                          ? 'border-amber-300 bg-amber-400/25 ring-1 ring-amber-300'
-                          : 'border-white/20 bg-stone-900'
-                      }`}
-                    >
-                      <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${THEME.badgePill}`}>
-                        {plan.extraFreeMonth ? '+1 Month Free' : `${plan.totalDays} Days`}
-                      </span>
-                      <div className="font-extrabold text-sm pt-0.5 text-white">{plan.name}</div>
-                      <div className="flex items-baseline gap-1.5">
-                        {plan.appliedDiscount > 0 && (
-                          <span className="text-xs line-through text-rose-300 font-bold">₹{plan.originalTotal}</span>
+                  .map((plan) => {
+                    const hasOrigDisc = plan.appliedDiscount > 0 && (plan.discountTarget || 'ORIGINAL') === 'ORIGINAL';
+                    const hasBundleDisc = plan.appliedDiscount > 0 && plan.discountTarget === 'BUNDLE';
+                    const displayFinalBundle = plan.finalBundlePrice ?? plan.bundlePrice;
+                    return (
+                      <button
+                        key={plan.id}
+                        type="button"
+                        onClick={() => setSelectedPlanId(plan.id)}
+                        className={`p-3 rounded-2xl border text-left space-y-1 transition ${
+                          selectedPlanId === plan.id
+                            ? 'border-amber-300 bg-amber-400/25 ring-1 ring-amber-300'
+                            : 'border-white/20 bg-stone-900'
+                        }`}
+                      >
+                        <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${THEME.badgePill}`}>
+                          {plan.extraFreeMonth ? '+1 Month Free' : `${plan.totalDays} Days`}
+                        </span>
+                        <div className="font-extrabold text-sm pt-0.5 text-white">{plan.name}</div>
+                        <div className="flex items-baseline gap-1.5">
+                          {hasOrigDisc && (
+                            <span className="text-xs line-through text-rose-300 font-bold">₹{plan.originalTotal}</span>
+                          )}
+                          <span className={`text-base font-extrabold ${THEME.accentText}`}>₹{plan.finalPrice}</span>
+                        </div>
+                        {plan.bundlePrice > 0 && (
+                          <div className="text-[10px] text-emerald-300 font-bold">
+                            Bundle:{' '}
+                            {hasBundleDisc && (
+                              <span className="line-through text-rose-300 mr-1">₹{plan.bundlePrice}</span>
+                            )}
+                            ₹{displayFinalBundle}
+                          </div>
                         )}
-                        <span className={`text-base font-extrabold ${THEME.accentText}`}>₹{plan.finalPrice}</span>
-                      </div>
-                      <div className={`text-[10px] ${THEME.muted}`}>
-                        {plan.durationMonths} Mo ({plan.totalDays} Days)
-                      </div>
-                    </button>
-                  ))}
+                        <div className={`text-[10px] ${THEME.muted}`}>
+                          {plan.durationMonths} Mo ({plan.totalDays} Days)
+                        </div>
+                      </button>
+                    );
+                  })}
               </div>
             )}
 
