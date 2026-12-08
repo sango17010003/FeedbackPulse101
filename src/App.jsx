@@ -928,6 +928,33 @@ function GuestRatingPage({ slug }) {
     setClosedTabNotice(true);
   };
 
+  const recordFeedbackServerGated = async (rowPayload, { isFollowUp = false } = {}) => {
+    try {
+      const gateRes = await fetch('/api/submit-feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...rowPayload,
+          captchaToken,
+          isFollowUp,
+        }),
+      });
+      if (gateRes.status !== 404 && gateRes.status !== 405) {
+        const gateData = await gateRes.json().catch(() => ({}));
+        if (!gateRes.ok) {
+          return { error: { message: gateData.error || 'Unable to submit feedback right now.' } };
+        }
+        return { error: null };
+      }
+    } catch {
+      if (TURNSTILE_SITE_KEY && !isFollowUp) {
+        return { error: { message: 'Security verification gate unreachable. Please check your connection and try again.' } };
+      }
+    }
+
+    return supabase.from('feedback_logs').insert(rowPayload);
+  };
+
   const handleSurveySubmit = async (e) => {
     e.preventDefault();
     if (!allAnswered) {
@@ -945,8 +972,9 @@ function GuestRatingPage({ slug }) {
     const lowScore = totalStars < 8;
     const breakdownSummary = `[Q1:${q1}/5, Q2:${q2}/5, Q3:${q3}/5 | Total:${totalStars}/15 | Lang:${reviewLang.toUpperCase()}] ${reviewText.trim()}`;
 
-    const { error } = await supabase.from('feedback_logs').insert({
+    const { error } = await recordFeedbackServerGated({
       stand_id: stand.id,
+      stand_slug: stand.stand_slug,
       rating_score: totalStars,
       feedback_text: breakdownSummary.slice(0, 1000),
       customer_contact: null,
@@ -956,7 +984,11 @@ function GuestRatingPage({ slug }) {
     setSubmitting(false);
 
     if (error) {
-      setErrorMsg(error.message.includes('Rate limit') ? 'Too many submissions. Please try again shortly.' : 'Unable to submit feedback right now.');
+      setErrorMsg(
+        error.message.toLowerCase().includes('rate limit')
+          ? 'Too many submissions. Please try again shortly.'
+          : error.message || 'Unable to submit feedback right now.'
+      );
       return;
     }
 
@@ -979,13 +1011,17 @@ function GuestRatingPage({ slug }) {
       closePageSafely();
       return;
     }
-    await supabase.from('feedback_logs').insert({
-      stand_id: stand.id,
-      rating_score: totalStars || 1,
-      feedback_text: `[Voluntary Follow-up | Total:${totalStars}/15] ${reviewText.trim()}`.slice(0, 1000),
-      customer_contact: contact.trim().slice(0, 120),
-      routed_to_google: false,
-    });
+    await recordFeedbackServerGated(
+      {
+        stand_id: stand.id,
+        stand_slug: stand.stand_slug,
+        rating_score: totalStars || 1,
+        feedback_text: `[Voluntary Follow-up | Total:${totalStars}/15] ${reviewText.trim()}`.slice(0, 1000),
+        customer_contact: contact.trim().slice(0, 120),
+        routed_to_google: false,
+      },
+      { isFollowUp: true }
+    );
     setPrivateSaved(true);
   };
 
@@ -1316,6 +1352,16 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
     return false;
   };
 
+  const fetchDecryptedOwnerProfile = async () => {
+    try {
+      const { data: rpcRows, error } = await supabase.rpc('get_my_decrypted_profile');
+      if (!error && rpcRows) {
+        return Array.isArray(rpcRows) ? rpcRows[0] || null : rpcRows;
+      }
+    } catch {}
+    return null;
+  };
+
   useEffect(() => {
     if (!session) {
       setProfile(null);
@@ -1323,23 +1369,29 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
     }
     const fetchProfile = async () => {
       setProfileLoading(true);
-      const { data } = await supabase
-        .from('owner_profiles')
-        .select('*')
-        .eq('id', session.user.id)
-        .maybeSingle();
-
       const serverIsAdmin = await checkServerAdminStatus();
+      let data = await fetchDecryptedOwnerProfile();
 
       if (!data) {
-        const { data: created } = await supabase
+        await supabase
           .from('owner_profiles')
-          .upsert({ id: session.user.id, email: session.user.email, is_super_admin: serverIsAdmin })
-          .select()
-          .single();
-        setProfile(created ? { ...created, is_super_admin: Boolean(created.is_super_admin || serverIsAdmin) } : null);
+          .upsert({ id: session.user.id, email: session.user.email, is_super_admin: serverIsAdmin }, { onConflict: 'id' });
+        data = await fetchDecryptedOwnerProfile();
+      }
+
+      if (!data) {
+        setProfile({
+          id: session.user.id,
+          email: session.user.email,
+          is_super_admin: serverIsAdmin,
+          account_status: 'ACTIVE',
+        });
       } else {
-        const resolvedProfile = { ...data, is_super_admin: Boolean(data.is_super_admin || serverIsAdmin) };
+        const resolvedProfile = {
+          ...data,
+          email: data.email || session.user.email,
+          is_super_admin: Boolean(data.is_super_admin || serverIsAdmin),
+        };
         setProfile(resolvedProfile);
         if (resolvedProfile.account_status === 'PENDING_DELETION_15D') {
           const { data: existingReq } = await supabase
@@ -1501,7 +1553,7 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
           is_under_18: true,
           parent_email: parentEmail.trim().toLowerCase(),
           parent_verified_at: nowIso,
-        });
+        }, { onConflict: 'id' });
         await supabase.from('consent_audit_logs').insert({
           user_id: data.user.id,
           user_email: email.trim().toLowerCase(),
@@ -1571,7 +1623,7 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
 
     const serverIsAdmin = await checkServerAdminStatus();
 
-    const { data, error } = await supabase
+    const { error } = await supabase
       .from('owner_profiles')
       .upsert({
         id: session.user.id,
@@ -1584,9 +1636,7 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
         age_confirmed: true,
         marketing_consent: Boolean(tickMarketingAt),
         marketing_consent_at: tickMarketingAt || null,
-      })
-      .select()
-      .single();
+      }, { onConflict: 'id' });
 
     const auditRows = [
       { user_id: session.user.id, user_email: session.user.email, consent_type: 'TERMS_AND_CONDITIONS', granted: true, recorded_at: tickTermsAt },
@@ -1596,9 +1646,20 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
     ];
     await supabase.from('consent_audit_logs').insert(auditRows);
 
+    const refreshed = await fetchDecryptedOwnerProfile();
     setLoading(false);
-    if (!error && data) {
-      setProfile({ ...data, is_super_admin: Boolean(data.is_super_admin || serverIsAdmin) });
+
+    if (!error) {
+      setProfile({
+        ...(refreshed || profile || {}),
+        id: session.user.id,
+        email: refreshed?.email || session.user.email,
+        full_name: refreshed?.full_name || ownerFullName.trim() || null,
+        terms_accepted_at: tickTermsAt,
+        privacy_accepted_at: tickPrivacyAt,
+        age_verified_at: tickAgeAt,
+        is_super_admin: Boolean(refreshed?.is_super_admin || profile?.is_super_admin || serverIsAdmin),
+      });
     }
   };
 
