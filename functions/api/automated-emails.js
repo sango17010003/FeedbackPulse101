@@ -100,17 +100,16 @@ export async function onRequestPost(context) {
     });
 
     const mailJson = await mailRes.json().catch(() => ({}));
-    await fetch(`${supabaseUrl}/rest/v1/report_dispatch_logs`, {
-      method: 'POST',
-      headers: sbHeaders,
-      body: JSON.stringify({
+      await fetch(`${supabaseUrl}/rest/v1/report_dispatch_logs`, {
+        method: 'POST',
+        headers: sbHeaders,
+        body: JSON.stringify({
         dispatch_type: 'ACTIVATION_PAYMENT',
-        owner_email: ownerEmail,
+        owner_email: maskEmail(ownerEmail),
         stands_included: [standSlug],
         resend_message_id: mailJson.id || null,
       }),
     });
-
     return new Response(JSON.stringify({ ok: mailRes.ok }), { status: 200 });
   }
 
@@ -201,7 +200,7 @@ export async function onRequestPost(context) {
           headers: sbHeaders,
           body: JSON.stringify({
             dispatch_type: 'EXPIRY_7D',
-            owner_email: ownerEmail,
+            owner_email: maskEmail(ownerEmail),
             stands_included: [s.stand_slug],
           }),
         });
@@ -377,13 +376,13 @@ export async function onRequestPost(context) {
           headers: sbHeaders,
           body: JSON.stringify({
             dispatch_type: 'DIGEST_15D',
-            owner_email: cleanEmail,
+            owner_email: maskEmail(cleanEmail),
             stands_included: ownerStands.map((s) => s.stand_slug),
             total_reviews_15d: total,
             avg_star_rating: Number(avgOutOf5),
             resend_message_id: mailJson.id || null,
           }),
-        });
+        });          
       }
     }
   }
