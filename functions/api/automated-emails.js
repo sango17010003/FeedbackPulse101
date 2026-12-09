@@ -27,6 +27,12 @@ export async function onRequestPost(context) {
   const esc = (s) =>
     String(s || '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 
+  const maskEmail = (raw) => {
+    const clean = String(raw || '').trim().toLowerCase();
+    const [user, domain] = clean.split('@');
+    return domain ? `${user.slice(0, 2)}***@${domain}` : clean;
+  };
+
   // MODE A: Stand Activation & Payment Receipt (Triggered by authenticated Super Admin)
   if (mode === 'ACTIVATION_RECEIPT') {
     const userJwt = authHeader.replace(/^Bearer\s+/i, '').trim();
