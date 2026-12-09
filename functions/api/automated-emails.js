@@ -116,11 +116,17 @@ export async function onRequestPost(context) {
   const run15dDigest = body.run15dDigest !== false;
   const run7dExpiry = body.run7dExpiry !== false;
 
+  // Fetch active stands with decrypted owner emails via service_role-only RPC
   const standsRes = await fetch(
-    `${supabaseUrl}/rest/v1/qr_stands?is_active=eq.true&select=id,stand_slug,business_name,location_label,owner_email,plan_type,plan_amount,subscription_expires_at,expiry_reminder_sent_at`,
-    { headers: sbHeaders }
+    `${supabaseUrl}/rest/v1/rpc/get_stands_with_decrypted_emails`,
+    {
+      method: 'POST',
+      headers: sbHeaders,
+      body: JSON.stringify({}),
+    }
   );
-  const stands = await standsRes.json();
+  const rawStands = standsRes.ok ? await standsRes.json() : [];
+  const stands = Array.isArray(rawStands) ? rawStands.filter((s) => s.is_active === true) : [];
 
   let expiryEmailsSent = 0;
   let digestEmailsSent = 0;
@@ -208,11 +214,17 @@ export async function onRequestPost(context) {
     );
     const logs = await logsRes.json();
 
+    // Fetch decrypted owner emails & names via service_role-only RPC so they match stands.owner_email
     const ownersRes = await fetch(
-      `${supabaseUrl}/rest/v1/owner_profiles?receive_15d_reports=eq.true&select=id,email,full_name,account_status`,
-      { headers: sbHeaders }
+      `${supabaseUrl}/rest/v1/rpc/get_owners_for_15d_reports`,
+      {
+        method: 'POST',
+        headers: sbHeaders,
+        body: JSON.stringify({}),
+      }
     );
-    const owners = await ownersRes.json();
+    const ownersRaw = ownersRes.ok ? await ownersRes.json() : [];
+    const owners = Array.isArray(ownersRaw) ? ownersRaw : [];
 
     const dateLabels = Array.from({ length: 15 }, (_, idx) => {
       const d = new Date(Date.now() - (14 - idx) * 24 * 60 * 60 * 1000 + 5.5 * 3600 * 1000);
