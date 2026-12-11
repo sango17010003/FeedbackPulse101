@@ -26,7 +26,6 @@ export async function onRequestPost(context) {
     const feedbackText = String(payload?.feedback_text || '').trim().slice(0, 1000);
     const customerContact = String(payload?.customer_contact || '').trim().slice(0, 120);
     const routedToGoogle = Boolean(payload?.routed_to_google);
-    const isFollowUp = Boolean(payload?.isFollowUp);
     const captchaToken = String(payload?.captchaToken || '').trim();
 
     if (!standSlug || !/^[A-Z0-9_-]{2,40}$/.test(standSlug)) {
@@ -44,7 +43,8 @@ export async function onRequestPost(context) {
       return jsonResponse({ error: 'Server database configuration missing.' }, 500);
     }
 
-    if (turnstileSecret && !isFollowUp) {
+    // Strict Turnstile enforcement on ALL submissions (no bypass flags)
+    if (turnstileSecret) {
       if (!captchaToken) {
         return jsonResponse({ error: 'Security verification required.' }, 400);
       }
@@ -61,7 +61,7 @@ export async function onRequestPost(context) {
       const tsData = await tsRes.json();
 
       if (!tsData?.success) {
-        return jsonResponse({ error: 'Human verification failed. Please retry.' }, 403);
+        return jsonResponse({ error: 'Human verification failed. Please complete the check again.' }, 403);
       }
     }
 
@@ -92,7 +92,7 @@ export async function onRequestPost(context) {
         rating_score: ratingScore,
         feedback_text: feedbackText || null,
         customer_contact: customerContact || null,
-        routed_to_google: isFollowUp ? false : routedToGoogle,
+        routed_to_google: routedToGoogle,
       }),
     });
 
