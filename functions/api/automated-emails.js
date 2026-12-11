@@ -38,7 +38,6 @@ export async function onRequestPost(context) {
     const userJwt = authHeader.replace(/^Bearer\s+/i, '').trim();
     if (!userJwt) return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 });
 
-    // Verify caller is a real Super Admin via Supabase Auth + owner_profiles
     const userRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
       headers: { apikey: serviceKey, Authorization: `Bearer ${userJwt}` },
     });
@@ -100,16 +99,17 @@ export async function onRequestPost(context) {
     });
 
     const mailJson = await mailRes.json().catch(() => ({}));
-      await fetch(`${supabaseUrl}/rest/v1/report_dispatch_logs`, {
-        method: 'POST',
-        headers: sbHeaders,
-        body: JSON.stringify({
+    await fetch(`${supabaseUrl}/rest/v1/report_dispatch_logs`, {
+      method: 'POST',
+      headers: sbHeaders,
+      body: JSON.stringify({
         dispatch_type: 'ACTIVATION_PAYMENT',
         owner_email: maskEmail(ownerEmail),
         stands_included: [standSlug],
         resend_message_id: mailJson.id || null,
       }),
     });
+
     return new Response(JSON.stringify({ ok: mailRes.ok }), { status: 200 });
   }
 
@@ -121,7 +121,6 @@ export async function onRequestPost(context) {
   const run15dDigest = body.run15dDigest !== false;
   const run7dExpiry = body.run7dExpiry !== false;
 
-  // Fetch active stands with decrypted owner emails via service_role-only RPC
   const standsRes = await fetch(
     `${supabaseUrl}/rest/v1/rpc/get_stands_with_decrypted_emails`,
     {
@@ -147,7 +146,6 @@ export async function onRequestPost(context) {
       const timeLeftMs = expMs - nowMs;
       if (timeLeftMs <= 0 || timeLeftMs > sevenDaysMs) continue;
 
-      // Skip if reminder was already sent in the last 10 days
       if (s.expiry_reminder_sent_at && nowMs - new Date(s.expiry_reminder_sent_at).getTime() < 10 * 24 * 60 * 60 * 1000) {
         continue;
       }
@@ -164,7 +162,7 @@ export async function onRequestPost(context) {
             <strong>${new Date(s.subscription_expires_at).toLocaleDateString('en-IN')}</strong>.
           </p>
           <p style="font-size:12px;color:#a8a29e;">
-            Renew in 1 click inside your dashboard (3 Months ₹399 • 6 Months ₹699 • 12 Months ₹1,199 • Stand Only + 3M ₹799).
+            Renew in 1 click inside your dashboard.
           </p>
           <div style="margin:18px 0;">
             <a href="https://feedbackpulse101.in/dashboard"
@@ -189,6 +187,7 @@ export async function onRequestPost(context) {
       });
 
       if (mailRes.ok) {
+        const mailJson = await mailRes.json().catch(() => ({}));
         expiryEmailsSent++;
         await fetch(`${supabaseUrl}/rest/v1/qr_stands?id=eq.${s.id}`, {
           method: 'PATCH',
@@ -202,6 +201,7 @@ export async function onRequestPost(context) {
             dispatch_type: 'EXPIRY_7D',
             owner_email: maskEmail(ownerEmail),
             stands_included: [s.stand_slug],
+            resend_message_id: mailJson.id || null,
           }),
         });
       }
@@ -212,14 +212,12 @@ export async function onRequestPost(context) {
   if (run15dDigest && Array.isArray(stands)) {
     const fifteenDaysAgo = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000).toISOString();
 
-    // Fetch ONLY stand_id, rating_score, and created_at (never fetch feedback_text or customer_contact)
     const logsRes = await fetch(
       `${supabaseUrl}/rest/v1/feedback_logs?created_at=gte.${encodeURIComponent(fifteenDaysAgo)}&select=stand_id,rating_score,created_at`,
       { headers: sbHeaders }
     );
     const logs = await logsRes.json();
 
-    // Fetch decrypted owner emails & names via service_role-only RPC so they match stands.owner_email
     const ownersRes = await fetch(
       `${supabaseUrl}/rest/v1/rpc/get_owners_for_15d_reports`,
       {
@@ -249,10 +247,9 @@ export async function onRequestPost(context) {
       const sumScore = ownerLogs.reduce((acc, l) => acc + Number(l.rating_score || 0), 0);
       const avgOutOf5 = total > 0 ? (sumScore / (total * 3)).toFixed(1) : '0.0';
 
-      // Star tiers (out of 15 total across 3 questions)
-      const highTier = ownerLogs.filter((l) => l.rating_score >= 12).length; // 4.0★ - 5.0★
-      const midTier = ownerLogs.filter((l) => l.rating_score >= 8 && l.rating_score < 12).length; // 2.7★ - 3.9★
-      const lowTier = ownerLogs.filter((l) => l.rating_score < 8).length; // Below 8/15
+      const highTier = ownerLogs.filter((l) => l.rating_score >= 12).length;
+      const midTier = ownerLogs.filter((l) => l.rating_score >= 8 && l.rating_score < 12).length;
+      const lowTier = ownerLogs.filter((l) => l.rating_score < 8).length;
 
       const highPct = total > 0 ? Math.round((highTier / total) * 100) : 0;
       const midPct = total > 0 ? Math.round((midTier / total) * 100) : 0;
@@ -304,10 +301,9 @@ export async function onRequestPost(context) {
         <div style="background:#0c0a09;color:#fafaf9;font-family:Arial,sans-serif;padding:24px;max-width:600px;margin:0 auto;border-radius:20px;border:1px solid #292524;">
           <h2 style="margin:0 0 6px;color:#fbbf24;">15-Day Survey &amp; Star Rating Report</h2>
           <p style="margin:0 0 16px;font-size:13px;color:#d6d3d1;">
-            Aggregated 15-day summary for <strong>${esc(owner.full_name || cleanEmail)}</strong> • Avg Rating: <strong style="color:#fbbf24;">${avgOutOf5} / 5.0 ★</strong>
+            Aggregated 15-day summary for <strong>${esc(owner.full_name || maskEmail(cleanEmail))}</strong> • Avg Rating: <strong style="color:#fbbf24;">${avgOutOf5} / 5.0 ★</strong>
           </p>
 
-          <!-- Pictorial Star Distribution Chart (Pie Equivalent) -->
           <div style="background:#1c1917;padding:16px;border-radius:14px;margin-bottom:16px;">
             <div style="font-size:12px;font-weight:700;color:#fbbf24;margin-bottom:8px;">
               Star Distribution Chart (Total: ${total} Surveys)
@@ -326,7 +322,6 @@ export async function onRequestPost(context) {
             </div>
           </div>
 
-          <!-- Stand-Wise Summary -->
           <table width="100%" cellpadding="0" cellspacing="0" style="background:#1c1917;border-radius:14px;font-size:12px;margin-bottom:16px;">
             <thead>
               <tr style="color:#fbbf24;text-align:left;">
@@ -338,7 +333,6 @@ export async function onRequestPost(context) {
             <tbody>${standRowsHtml}</tbody>
           </table>
 
-          <!-- Date-Wise Bar Graph -->
           <div style="background:#1c1917;padding:16px;border-radius:14px;margin-bottom:18px;">
             <div style="font-size:12px;font-weight:700;color:#fbbf24;margin-bottom:8px;">Date-Wise Survey Bar Graph (Last 15 Days)</div>
             <table width="100%" cellpadding="0" cellspacing="0">${dateBarsHtml}</table>
@@ -382,7 +376,7 @@ export async function onRequestPost(context) {
             avg_star_rating: Number(avgOutOf5),
             resend_message_id: mailJson.id || null,
           }),
-        });          
+        });
       }
     }
   }
