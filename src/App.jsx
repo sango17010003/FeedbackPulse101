@@ -4,7 +4,7 @@ import {
   Plus, Layers, CreditCard, Banknote, Smartphone, Clock,
   Lock, ExternalLink, Copy, Check, X, Building2, Sparkles, Edit3, Trash2,
   Download, UserCheck, ShieldAlert, RotateCcw, Instagram, MessageCircle, Youtube,
-  User, BarChart3, RefreshCw, Globe, IndianRupee, Tag, Gift
+  User, BarChart3, RefreshCw, Globe, IndianRupee, Tag, Gift, HelpCircle
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
 
@@ -16,14 +16,79 @@ const RESTAURANT_BG_URL =
 
 const PLANS_CATALOG_STORAGE_KEY = 'fp101_custom_plans_catalog_v1';
 
+// Curated Survey Question Library across Business Categories (Owners pick any 3 or add custom)
+const QUESTION_LIBRARY = [
+  // General & Hospitality
+  { id: 'quality', category: 'General', en: 'Quality of Product / Service', hi: 'प्रोडक्ट / सर्विस की क्वालिटी', hinglish: 'Product / Service ki Quality', phraseEn: 'the quality here', phraseHi: 'यहाँ की क्वालिटी', phraseHinglish: 'yahan ki quality' },
+  { id: 'staff', category: 'General', en: 'Staff Behavior & Speed', hi: 'स्टाफ का व्यवहार और सर्विस की स्पीड', hinglish: 'Staff ka Behaviour aur Service Speed', phraseEn: 'helpful and quick staff', phraseHi: 'स्टाफ का विनम्र व्यवहार और तेज़ सर्विस', phraseHinglish: 'staff ka polite behaviour aur fast service' },
+  { id: 'cleanliness', category: 'General', en: 'Cleanliness & Overall Value', hi: 'साफ-सफाई और कुल मिलाकर अनुभव', hinglish: 'Safai (Cleanliness) aur Overall Value', phraseEn: 'cleanliness and fair pricing', phraseHi: 'साफ-सफाई और वाजिब दाम', phraseHinglish: 'cleanliness aur reasonable pricing' },
+  { id: 'waiting', category: 'General', en: 'Waiting Time & Smooth Billing', hi: 'वेटिंग टाइम और आसान बिलिंग', hinglish: 'Waiting Time aur Smooth Billing', phraseEn: 'zero waiting hassle and smooth billing', phraseHi: 'बिना इंतज़ार के तेज़ और आसान बिलिंग', phraseHinglish: 'zero waiting hassle aur smooth billing' },
+  // Food, Cafe & Restaurant
+  { id: 'food_taste', category: 'Restaurant & Cafe', en: 'Food Taste & Freshness', hi: 'खाने का स्वाद और ताज़गी', hinglish: 'Khane ka Taste aur Freshness', phraseEn: 'fresh, flavorful food', phraseHi: 'ताज़ा और स्वादिष्ट खाना', phraseHinglish: 'fresh aur tasty khana' },
+  { id: 'portion_menu', category: 'Restaurant & Cafe', en: 'Portion Size & Menu Variety', hi: 'क्वांटिटी और मेन्यू वैरायटी', hinglish: 'Portion Size aur Menu Variety', phraseEn: 'generous portions and good variety', phraseHi: 'भरपूर क्वांटिटी और बढ़िया मेन्यू', phraseHinglish: 'achhi quantity aur menu variety' },
+  { id: 'ambience', category: 'Restaurant & Cafe', en: 'Ambience & Comfortable Seating', hi: 'माहौल और आरामदायक सिटिंग', hinglish: 'Ambience aur Comfortable Seating', phraseEn: 'a comfortable, welcoming atmosphere', phraseHi: 'शांत और आरामदायक माहौल', phraseHinglish: 'comfortable aur peaceful ambience' },
+  { id: 'packaging', category: 'Restaurant & Cafe', en: 'Takeaway Packaging & Temperature', hi: 'पैकेजिंग और खाने की गर्माहट', hinglish: 'Takeaway Packaging aur Freshness', phraseEn: 'neat, spill-free packaging', phraseHi: 'साफ-सुथरी और बढ़िया पैकेजिंग', phraseHinglish: 'neat aur spill-free packaging' },
+  // Salon, Spa & Wellness
+  { id: 'stylist_skill', category: 'Salon & Spa', en: 'Stylist / Therapist Expertise', hi: 'स्टाइलिस्ट / थेरेपिस्ट का अनुभव', hinglish: 'Stylist / Therapist ki Expertise', phraseEn: 'skilled professionals who listen carefully', phraseHi: 'अनुभवी स्टाइलिस्ट और बढ़िया काम', phraseHinglish: 'experienced professionals aur badhiya kaam' },
+  { id: 'hygiene_tools', category: 'Salon & Spa', en: 'Sanitized Tools & Hygiene', hi: 'सैनिटाइज़्ड टूल्स और हाइजीन', hinglish: 'Sanitized Tools aur Hygiene', phraseEn: 'spotless hygiene and fresh sanitized tools', phraseHi: 'पूरी साफ-सफाई और सैनिटाइज़्ड टूल्स', phraseHinglish: 'proper hygiene aur sanitized tools' },
+  { id: 'products_used', category: 'Salon & Spa', en: 'Product Quality & Skin/Hair Care', hi: 'प्रोडक्ट क्वालिटी और केयर', hinglish: 'Product Quality aur Skin/Hair Care', phraseEn: 'genuine, gentle salon products', phraseHi: 'असली और सुरक्षित ब्यूटी प्रोडक्ट्स', phraseHinglish: 'genuine aur safe salon products' },
+  // Clinic & Healthcare
+  { id: 'doctor_care', category: 'Clinic & Healthcare', en: 'Doctor Attention & Clear Explanation', hi: 'डॉक्टर की सलाह और स्पष्ट जानकारी', hinglish: 'Doctor ki Advice aur Clear Explanation', phraseEn: 'patient, clear guidance from the doctor', phraseHi: 'डॉक्टर का ध्यानपूर्वक सुनना और सही सलाह देना', phraseHinglish: 'doctor ka patiently samjhana aur care' },
+  { id: 'treatment_comfort', category: 'Clinic & Healthcare', en: 'Treatment Comfort & Relief', hi: 'इलाज में आराम और राहत', hinglish: 'Treatment Comfort aur Relief', phraseEn: 'gentle, reassuring treatment', phraseHi: 'आरामदायक और असरदार इलाज', phraseHinglish: 'comfortable aur effective treatment' },
+  { id: 'clinic_hygiene', category: 'Clinic & Healthcare', en: 'Clinic Hygiene & Reception Support', hi: 'क्लिनिक की सफाई और रिसेप्शन सहयोग', hinglish: 'Clinic Hygiene aur Reception Support', phraseEn: 'a clean clinic and supportive reception team', phraseHi: 'साफ-सुथरा क्लिनिक और मददगार स्टाफ', phraseHinglish: 'clean clinic aur helpful reception staff' },
+  // Retail, Electronics & Auto
+  { id: 'product_collection', category: 'Retail & Showroom', en: 'Product Collection & Availability', hi: 'प्रोडक्ट कलेक्शन और उपलब्धता', hinglish: 'Product Collection aur Availability', phraseEn: 'a great collection with genuine stock', phraseHi: 'बढ़िया कलेक्शन और असली सामान', phraseHinglish: 'badhiya collection aur genuine stock' },
+  { id: 'after_sales', category: 'Retail & Showroom', en: 'Guidance & After-Sales Support', hi: 'सही जानकारी और आफ्टर-सेल्स सपोर्ट', hinglish: 'Guidance aur After-Sales Support', phraseEn: 'honest guidance without pushy sales', phraseHi: 'सही मार्गदर्शन और भरोसेमंद सपोर्ट', phraseHinglish: 'honest guidance aur reliable support' },
+];
+
+const DEFAULT_STAND_QUESTIONS = [
+  QUESTION_LIBRARY[0],
+  QUESTION_LIBRARY[1],
+  QUESTION_LIBRARY[2],
+];
+
+function normalizeStandQuestions(rawQuestions) {
+  if (!Array.isArray(rawQuestions) || rawQuestions.length !== 3) {
+    return DEFAULT_STAND_QUESTIONS;
+  }
+  return rawQuestions.map((item, idx) => {
+    if (typeof item === 'string') {
+      const found = QUESTION_LIBRARY.find((q) => q.id === item || q.en === item);
+      if (found) return found;
+      const cleanLabel = item.trim().slice(0, 90) || DEFAULT_STAND_QUESTIONS[idx].en;
+      return {
+        id: `custom_${idx}`,
+        category: 'Custom',
+        en: cleanLabel,
+        hi: cleanLabel,
+        hinglish: cleanLabel,
+        phraseEn: cleanLabel.toLowerCase(),
+        phraseHi: cleanLabel,
+        phraseHinglish: cleanLabel,
+      };
+    }
+    const labelEn = String(item?.en || DEFAULT_STAND_QUESTIONS[idx].en).trim().slice(0, 90);
+    return {
+      id: item?.id || `custom_${idx}`,
+      category: item?.category || 'Custom',
+      en: labelEn,
+      hi: String(item?.hi || labelEn).trim().slice(0, 110),
+      hinglish: String(item?.hinglish || labelEn).trim().slice(0, 110),
+      phraseEn: String(item?.phraseEn || labelEn.toLowerCase()).trim().slice(0, 90),
+      phraseHi: String(item?.phraseHi || labelEn).trim().slice(0, 110),
+      phraseHinglish: String(item?.phraseHinglish || labelEn).trim().slice(0, 110),
+    };
+  });
+}
+
 // Pure helper to calculate duration in days, original price, bundle price, discount target, and final payable amounts
 function computePlanMetrics({
   standPrice = 0,
   planAmount = 0,
   durationMonths = 3,
   bundlePrice = 0,
-  discountTarget = 'ORIGINAL', // 'ORIGINAL' | 'BUNDLE'
-  discountType = 'FLAT',       // 'FLAT' | 'PERCENT'
+  discountTarget = 'ORIGINAL',
+  discountType = 'FLAT',
   discountValue = 0,
   extraFreeMonth = false,
 }) {
@@ -144,7 +209,6 @@ async function fetchGlobalPlansCatalog() {
   return getCachedPlansCatalog();
 }
 
-// Resolve stored stand plan_type & plan_amount (supports DB subscription_plans, CUSTOM_<DAYS>D_<LABEL>, and legacy stand rows)
 function resolvePlanDetails(planType, planAmount, liveCatalog = null) {
   const catalog = Array.isArray(liveCatalog) ? liveCatalog : getCachedPlansCatalog();
   const matchedCatalog = catalog.find((p) => p.id === planType || p.code === planType);
@@ -187,7 +251,6 @@ function resolvePlanDetails(planType, planAmount, liveCatalog = null) {
       badge: `${days} Days`,
     };
   }
-  // Safe backward-compatible display for existing stands assigned legacy plan IDs before catalog migration
   const legacyMap = {
     PLAN_3M: { label: '3 Months Plan', months: 3, days: 90, defaultPrice: 399 },
     PLAN_6M: { label: '6 Months Plan', months: 6, days: 180, defaultPrice: 699 },
@@ -228,7 +291,6 @@ function resolvePlanDetails(planType, planAmount, liveCatalog = null) {
   };
 }
 
-// Fixed social URL base prefixes so owners/admins only enter handle or 10-digit mobile number
 const SOCIAL_PREFIXES = {
   instagram: 'https://www.instagram.com/',
   whatsapp: 'https://wa.me/91',
@@ -279,7 +341,6 @@ function buildSocialUrlFromHandle(inputVal, platform) {
   return '';
 }
 
-// Strict HTTPS domain allowlist sanitizer for social links (blocks javascript:, data:, http:, and spoofed hosts)
 function sanitizeSocialUrl(rawUrl, platform) {
   const trimmed = (rawUrl || '').trim();
   if (!trimmed) return '';
@@ -306,7 +367,6 @@ function sanitizeSocialUrl(rawUrl, platform) {
   return '';
 }
 
-// Enforce safe HTTPS URL for Google Review destination links
 function normalizeSafeReviewUrl(rawInput) {
   const val = (rawInput || '').trim();
   if (!val) return '';
@@ -323,7 +383,6 @@ function normalizeSafeReviewUrl(rawInput) {
   return cleanPlaceId ? `https://search.google.com/local/writereview?placeid=${cleanPlaceId}` : '';
 }
 
-// High-Contrast Solid-Backed Dark Restaurant Frosted Glass Theme
 const THEME = {
   card: 'rounded-3xl border border-white/25 bg-stone-950/90 backdrop-blur-2xl shadow-[0_25px_70px_rgba(0,0,0,0.88)] text-white',
   subCard: 'rounded-2xl border border-white/15 bg-stone-900/95 text-white',
@@ -551,7 +610,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Professional Structured Footer with Sales, Support, Grievance & Compliance */}
       <footer className="relative z-10 border-t border-white/15 bg-stone-950/[0.92] backdrop-blur-2xl text-stone-200">
         <div className="max-w-6xl mx-auto px-4 py-10 space-y-8">
           <div className="grid sm:grid-cols-3 gap-8 text-xs">
@@ -678,7 +736,7 @@ function HomePage({ onOpenSerial }) {
 
       <div className="grid sm:grid-cols-3 gap-5">
         {[
-          { icon: Star, title: 'Smart Score Routing', desc: '3-question 5-star survey routes happy guests to Google Reviews and private feedback to the owner.' },
+          { icon: Star, title: 'Smart Score Routing', desc: 'Custom 3-question 5-star survey routes happy guests to Google Reviews and private feedback to the owner.' },
           {
             icon: Layers,
             title: featuredBundleDisplay > 0
@@ -686,7 +744,7 @@ function HomePage({ onOpenSerial }) {
               : 'Flexible Custom & Multi-Floor Bundles',
             desc: 'Place stands at Reception, Tables & Billing—manage all stands in one unified owner dashboard.',
           },
-          { icon: ShieldCheck, title: 'DPDP 2023 Compliant', desc: 'Zero ad trackers, email-isolated RLS, double-OTP parental verification, and 15-day account recovery.' },
+          { icon: ShieldCheck, title: 'DPDP 2023 Compliant', desc: 'Zero ad trackers, encrypted PII storage, double-OTP parental verification, and 15-day account recovery.' },
         ].map((item, idx) => (
           <div key={idx} className={`p-6 space-y-2.5 ${THEME.card}`}>
             <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${THEME.badgePill}`}>
@@ -701,18 +759,15 @@ function HomePage({ onOpenSerial }) {
   );
 }
 
-/* ==================== 2. GUEST RATING PAGE ==================== */
+/* ==================== 2. GUEST RATING PAGE (DYNAMIC QUESTIONS + HUMAN KEYWORD REVIEWS) ==================== */
 const GUEST_UI_TEXT = {
   en: {
     ratePrompt: 'Rate 3 quick questions below',
-    q1: '1. Quality of Product / Service',
-    q2: '2. Staff Behavior & Speed',
-    q3: '3. Cleanliness & Overall Value',
-    aiHeader: 'AI Quick-Write Suggestions (Tap to Auto-Fill & Copy)',
+    aiHeader: 'Suggested Reviews (Tap to Auto-Fill & Copy)',
     refreshBtn: 'New 4 Reviews',
     copied: 'Copied!',
     placeholderLow: 'Tell us what went wrong so management can resolve it privately...',
-    placeholderHigh: 'Tap any AI suggestion above or write your review here (auto-copied for Google Reviews)...',
+    placeholderHigh: 'Tap any suggestion above or write your own review here (auto-copied for Google Reviews)...',
     copyAgain: 'Copy text again',
     submitting: 'Submitting...',
     rateAll: 'Rate All 3 Questions to Continue',
@@ -731,14 +786,11 @@ const GUEST_UI_TEXT = {
   },
   hi: {
     ratePrompt: 'नीचे दिए गए 3 आसान सवालों को रेट करें',
-    q1: '1. प्रोडक्ट / सर्विस की क्वालिटी',
-    q2: '2. स्टाफ का व्यवहार और सर्विस की स्पीड',
-    q3: '3. साफ-सफाई और कुल मिलाकर अनुभव',
-    aiHeader: 'AI रिव्यू सुझाव (चुनें और कॉपी करें)',
+    aiHeader: 'रिव्यू सुझाव (चुनें और कॉपी करें)',
     refreshBtn: 'नए 4 रिव्यू',
     copied: 'कॉपी हो गया!',
     placeholderLow: 'हमें बताएं क्या कमी रही ताकि मैनेजमेंट तुरंत सुधार कर सके...',
-    placeholderHigh: 'ऊपर दिए गए किसी भी AI रिव्यू पर टैप करें या अपना अनुभव लिखें (Google Reviews के लिए अपने आप कॉपी होगा)...',
+    placeholderHigh: 'ऊपर दिए गए किसी भी सुझाव पर टैप करें या अपना अनुभव लिखें (Google Reviews के लिए अपने आप कॉपी होगा)...',
     copyAgain: 'दोबारा कॉपी करें',
     submitting: 'सबमिट हो रहा है...',
     rateAll: 'आगे बढ़ने के लिए तीनों सवालों को रेट करें',
@@ -757,14 +809,11 @@ const GUEST_UI_TEXT = {
   },
   hinglish: {
     ratePrompt: 'Neeche diye gaye 3 quick questions ko rate karein',
-    q1: '1. Product / Service ki Quality',
-    q2: '2. Staff ka Behaviour aur Service Speed',
-    q3: '3. Safai (Cleanliness) aur Overall Value',
-    aiHeader: 'AI Quick-Write Reviews (Tap karein aur Auto-Copy karein)',
+    aiHeader: 'Suggested Reviews (Tap karein aur Auto-Copy karein)',
     refreshBtn: 'Naye 4 Reviews',
     copied: 'Copy ho gaya!',
     placeholderLow: 'Humein batayein kya kami rahi taaki management ise privately resolve kar sake...',
-    placeholderHigh: 'Upar kisi bhi AI review par tap karein ya apna review likhein (Google Reviews ke liye auto-copy hoga)...',
+    placeholderHigh: 'Upar kisi bhi suggestion par tap karein ya apna review likhein (Google Reviews ke liye auto-copy hoga)...',
     copyAgain: 'Phir se copy karein',
     submitting: 'Submit ho raha hai...',
     rateAll: 'Aage badhne ke liye teeno questions rate karein',
@@ -783,46 +832,72 @@ const GUEST_UI_TEXT = {
   },
 };
 
-function buildReviewPool(bizName, loc, lang) {
-  const place = loc ? ` (${loc})` : '';
+function buildHumanReviewPool(bizName, loc, lang, questionsList, rawKeywords = '', scores = [5, 5, 5]) {
+  const qs = normalizeStandQuestions(questionsList);
+  const keywords = String(rawKeywords || '')
+    .split(',')
+    .map((k) => k.trim())
+    .filter(Boolean)
+    .slice(0, 5);
+
+  const ranked = qs
+    .map((q, i) => ({ q, score: Number(scores[i]) || 5 }))
+    .sort((a, b) => b.score - a.score);
+
+  const kw1 = keywords[0] || '';
+  const kw2 = keywords[1] || keywords[0] || '';
+  const place = loc ? ` in ${loc}` : '';
+  const placeHi = loc ? ` (${loc})` : '';
+
   if (lang === 'hi') {
+    const t1 = ranked[0].q.phraseHi;
+    const t2 = ranked[1].q.phraseHi;
+    const t3 = ranked[2].q.phraseHi;
+    const kwLine = kw1 ? ` खासकर ${kw1}${kw2 && kw2 !== kw1 ? ` और ${kw2}` : ''} वाकई बहुत पसंद आया।` : '';
     return [
-      `${bizName}${place} में बहुत ही शानदार अनुभव रहा! क्वालिटी बेहतरीन है, स्टाफ का व्यवहार विनम्र है और साफ-सफाई का पूरा ध्यान रखा गया है। सभी को ज़रूर जाना चाहिए!`,
-      `${bizName} की सर्विस और टीम की मेहमाननवाज़ी देखकर दिल खुश हो गया। हर चीज़ समय पर और बढ़िया क्वालिटी की मिली। पूरी तरह 5 स्टार के लायक!`,
-      `${bizName}${place} वाकई इस इलाके की सबसे बेहतरीन जगहों में से एक है। शांत माहौल, तेज़ सर्विस और पैसा वसूल अनुभव। दोबारा ज़रूर आऊँगा!`,
-      `यहाँ की क्वालिटी और ग्राहकों के प्रति अपनापन लाजवाब है। ${bizName} ने हर उम्मीद को पूरा किया। मेरी तरफ़ से 5 स्टार रेटिंग!`,
-      `${bizName} में आकर बहुत अच्छा लगा। साफ-सुथरा वातावरण, मददगार स्टाफ और शानदार सर्विस। अपने दोस्तों और परिवार को भी ज़रूर बताऊँगा!`,
-      `बेहतरीन क्वालिटी, वाजिब दाम और बेहद तेज़ सर्विस! ${bizName}${place} का अनुभव हमेशा की तरह लाजवाब रहा।`,
-      `${bizName} की टीम हर ग्राहक का पूरा ख्याल रखती है। सर्विस में कोई देरी नहीं और क्वालिटी एकदम टॉप क्लास है। बहुत बढ़िया!`,
-      `अगर आप अच्छी सर्विस और भरोसेमंद क्वालिटी चाहते हैं तो ${bizName}${place} सबसे बेस्ट विकल्प है। 5 में से 5 स्टार!`,
+      `आज ${bizName}${placeHi} जाना हुआ और अनुभव सच में बहुत अच्छा रहा। ${t1} और ${t2} दोनों ही बढ़िया थे।${kwLine} दोबारा ज़रूर आऊँगा।`,
+      `${bizName} में आकर दिल खुश हो गया। यहाँ ${t1} पर पूरा ध्यान दिया जाता है और ${t3} भी बहुत अच्छा लगा।${kwLine} मेरी तरफ़ से 5 स्टार!`,
+      `अगर आप ${loc || 'इस एरिया'} में अच्छी जगह ढूंढ रहे हैं तो ${bizName} ज़रूर जाएं। ${t2} और ${t1} ने पूरा दिन बना दिया।${kwLine}`,
+      `${bizName}${placeHi} की सबसे अच्छी बात है ${t1}। साथ ही ${t2} भी बहुत बढ़िया रहा।${kwLine} परिवार और दोस्तों के साथ आने लायक जगह है।`,
+      `पहली बार ${bizName} आया था और अनुभव उम्मीद से भी बेहतर रहा। ${t1}, ${t2} और ${t3} — सब कुछ एकदम सही था।${kwLine}`,
+      `${bizName} का अनुभव वाकई यादगार रहा। ${t2} और ${t1} देखकर लगा कि यहाँ ग्राहकों का पूरा ख्याल रखा जाता है।${kwLine}`,
     ];
   }
+
   if (lang === 'hinglish') {
+    const t1 = ranked[0].q.phraseHinglish;
+    const t2 = ranked[1].q.phraseHinglish;
+    const t3 = ranked[2].q.phraseHinglish;
+    const kwLine = kw1 ? ` Specially ${kw1}${kw2 && kw2 !== kw1 ? ` aur ${kw2}` : ''} bahut pasand aaya.` : '';
     return [
-      `${bizName}${place} mein bahut hi shandaar experience raha! Quality ekdum top-notch hai, staff ka behaviour polite hai aur cleanliness bhi best hai. Highly recommended!`,
-      `${bizName} ki service aur team ki hospitality dekh kar dil khush ho gaya. Har cheez smooth, fast aur worth every rupee thi. 5 stars!`,
-      `${bizName}${place} is area ki best jagah hai! Quality consistently badhiya rehti hai aur staff bahut helpful hai. Next time phir zaroor aayenge.`,
-      `Quick service, welcoming atmosphere aur genuine customer care at ${bizName}. Har cheez bilkul perfect thi—meri taraf se 5 stars!`,
-      `${bizName} par visit karke bahut accha laga. Clean environment, polite staff aur zabardast quality. Friends aur family ko zaroor recommend karunga!`,
-      `Best quality, reasonable pricing aur super fast service! ${bizName}${place} ka overall experience ekdum lajawab raha.`,
-      `${bizName} ki team har customer ko bahut acche se attend karti hai. Zero waiting hassle aur top-class quality. Keep it up!`,
-      `Agar aapko best service aur reliable quality chahiye toh ${bizName}${place} definitely try karein. Full 5-star experience!`,
+      `Aaj ${bizName}${placeHi} visit kiya aur experience kaafi accha raha. ${t1} aur ${t2} dono hi badhiya lage.${kwLine} Next time phir zaroor aayenge.`,
+      `${bizName} par aakar bahut accha laga. Yahan ${t1} par kaafi dhyan diya jata hai aur ${t3} bhi bilkul sahi tha.${kwLine} Full 5 stars!`,
+      `Agar aap ${loc || 'is area'} mein acchi jagah dekh rahe hain toh ${bizName} zaroor try karein. ${t2} aur ${t1} ne dil jeet liya.${kwLine}`,
+      `${bizName}${placeHi} ki sabse acchi baat hai ${t1}. Saath hi ${t2} bhi kaafi smooth raha.${kwLine} Friends aur family ke liye best jagah hai.`,
+      `First time ${bizName} aaya tha aur overall experience umeed se bhi better raha. ${t1} aur ${t3} dono zabardast the.${kwLine}`,
+      `${bizName} ka visit kaafi pleasant raha. ${t2} aur ${t1} dekh kar laga ki team har customer ka poora khayal rakhti hai.${kwLine}`,
     ];
   }
+
+  const t1 = ranked[0].q.phraseEn;
+  const t2 = ranked[1].q.phraseEn;
+  const t3 = ranked[2].q.phraseEn;
+  const kwSnippet = kw1
+    ? ` Really enjoyed the ${kw1}${kw2 && kw2 !== kw1 ? ` and ${kw2}` : ''} as well.`
+    : '';
+
   return [
-    `Had a wonderful experience at ${bizName}${place}! Top-notch quality, polite staff, and great hygiene. Highly recommended!`,
-    `Really impressed by the service and friendliness of the team at ${bizName}. Everything was smooth, clean, and worth every rupee!`,
-    `One of the best places to visit! ${bizName}${place} delivers consistently great quality and warm hospitality. Will definitely come back again.`,
-    `Quick service, welcoming atmosphere, and genuine care for customers at ${bizName}. Five stars all the way!`,
-    `Visited ${bizName}${place} today and loved every bit of the experience. Courteous staff, spotless cleanliness, and great attention to detail!`,
-    `Consistent quality, fair pricing, and super prompt service at ${bizName}. Easily deserves a 5-star rating!`,
-    `The team at ${bizName} goes above and beyond to make guests feel welcome. Everything was handled smoothly and professionally.`,
-    `If you are looking for reliable quality and friendly service, ${bizName}${place} is the place to go. Truly a 5-star experience!`,
+    `Stopped by ${bizName}${place} today and had a really good experience. What stood out most was ${t1}, along with ${t2}.${kwSnippet} Would gladly come back again.`,
+    `Really happy with my visit to ${bizName}. You can tell they care about ${t1}, and ${t3} made the whole visit effortless.${kwSnippet} Five stars from me.`,
+    `If you're around ${loc || 'the area'}, ${bizName} is definitely worth a visit. I especially appreciated ${t2} and ${t1}.${kwSnippet}`,
+    `Had a great time at ${bizName}${place}. Everything felt well taken care of—especially ${t1} and ${t2}.${kwSnippet} Easy 5-star recommendation.`,
+    `Visited ${bizName} for the first time and came away genuinely impressed by ${t1} and ${t3}.${kwSnippet} Will be recommending it to friends and family.`,
+    `Smooth experience from start to finish at ${bizName}${place}. Loved ${t2}, and ${t1} really lived up to expectations.${kwSnippet}`,
   ];
 }
 
-function pickFourRandomReviews(bizName, loc, lang, excludeSet = new Set()) {
-  const pool = buildReviewPool(bizName, loc, lang);
+function pickFourRandomReviews(bizName, loc, lang, questionsList, rawKeywords, scores, excludeSet = new Set()) {
+  const pool = buildHumanReviewPool(bizName, loc, lang, questionsList, rawKeywords, scores);
   const fresh = pool.filter((item) => !excludeSet.has(item));
   const source = fresh.length >= 4 ? fresh : pool;
   const shuffled = [...source];
@@ -864,33 +939,61 @@ function GuestRatingPage({ slug }) {
       const resolved = Array.isArray(data) ? data[0] || null : data;
       setStand(resolved);
       if (resolved) {
-        setAiSuggestions(pickFourRandomReviews(resolved.business_name, resolved.location_label, 'en'));
+        const activeQs = normalizeStandQuestions(resolved.survey_questions);
+        setAiSuggestions(
+          pickFourRandomReviews(resolved.business_name, resolved.location_label, 'en', activeQs, resolved.review_keywords, [5, 5, 5])
+        );
       }
       setLoading(false);
     };
     if (slug) loadStand();
   }, [slug]);
 
+  const activeQuestions = normalizeStandQuestions(stand?.survey_questions);
+
+  const regenerateWithScores = (nextScores, nextLang = reviewLang, excludePrev = false) => {
+    if (!stand) return;
+    const prevSet = excludePrev ? new Set(aiSuggestions) : new Set();
+    const nextFour = pickFourRandomReviews(
+      stand.business_name,
+      stand.location_label,
+      nextLang,
+      activeQuestions,
+      stand.review_keywords,
+      nextScores,
+      prevSet
+    );
+    setAiSuggestions(nextFour);
+    setSelectedPresetIdx(null);
+    return nextFour;
+  };
+
+  const handleStarClick = (questionIndex, starValue) => {
+    const nextScores = [
+      questionIndex === 0 ? starValue : q1 || 5,
+      questionIndex === 1 ? starValue : q2 || 5,
+      questionIndex === 2 ? starValue : q3 || 5,
+    ];
+    if (questionIndex === 0) setQ1(starValue);
+    if (questionIndex === 1) setQ2(starValue);
+    if (questionIndex === 2) setQ3(starValue);
+    regenerateWithScores(nextScores, reviewLang, false);
+  };
+
   const handleLanguageSwitch = (nextLang) => {
     if (nextLang === reviewLang) return;
     setReviewLang(nextLang);
-    setSelectedPresetIdx(null);
-    if (stand) {
-      const nextFour = pickFourRandomReviews(stand.business_name, stand.location_label, nextLang);
-      setAiSuggestions(nextFour);
-      if (reviewText.trim()) {
-        setReviewText(nextFour[0] || '');
-        setSelectedPresetIdx(0);
-      }
+    const currentScores = [q1 || 5, q2 || 5, q3 || 5];
+    const nextFour = regenerateWithScores(currentScores, nextLang, false) || [];
+    if (reviewText.trim()) {
+      setReviewText(nextFour[0] || '');
+      setSelectedPresetIdx(0);
     }
   };
 
   const handleShuffleReviews = () => {
-    if (!stand) return;
-    const prevSet = new Set(aiSuggestions);
-    const nextFour = pickFourRandomReviews(stand.business_name, stand.location_label, reviewLang, prevSet);
-    setAiSuggestions(nextFour);
-    setSelectedPresetIdx(null);
+    const currentScores = [q1 || 5, q2 || 5, q3 || 5];
+    regenerateWithScores(currentScores, reviewLang, true);
   };
 
   const totalStars = Number(q1 || 0) + Number(q2 || 0) + Number(q3 || 0);
@@ -970,7 +1073,8 @@ function GuestRatingPage({ slug }) {
     setErrorMsg('');
 
     const lowScore = totalStars < 8;
-    const breakdownSummary = `[Q1:${q1}/5, Q2:${q2}/5, Q3:${q3}/5 | Total:${totalStars}/15 | Lang:${reviewLang.toUpperCase()}] ${reviewText.trim()}`;
+    const topicLabels = activeQuestions.map((q) => q.en).join(' | ');
+    const breakdownSummary = `[Q1:${q1}/5, Q2:${q2}/5, Q3:${q3}/5 | Total:${totalStars}/15 | Lang:${reviewLang.toUpperCase()} | Topics:${topicLabels}] ${reviewText.trim()}`;
 
     const { error } = await recordFeedbackServerGated({
       stand_id: stand.id,
@@ -1038,10 +1142,10 @@ function GuestRatingPage({ slug }) {
     );
   }
 
-  const questions = [
-    { label: ui.q1, value: q1, setter: setQ1 },
-    { label: ui.q2, value: q2, setter: setQ2 },
-    { label: ui.q3, value: q3, setter: setQ3 },
+  const questionCards = [
+    { label: `1. ${activeQuestions[0][reviewLang] || activeQuestions[0].en}`, value: q1 },
+    { label: `2. ${activeQuestions[1][reviewLang] || activeQuestions[1].en}`, value: q2 },
+    { label: `3. ${activeQuestions[2][reviewLang] || activeQuestions[2].en}`, value: q3 },
   ];
 
   const safeInstagram = sanitizeSocialUrl(stand.instagram_url, 'instagram');
@@ -1109,7 +1213,6 @@ function GuestRatingPage({ slug }) {
   return (
     <div className="max-w-lg mx-auto my-8 px-4">
       <form onSubmit={handleSurveySubmit} className={`p-6 sm:p-8 space-y-5 ${THEME.card}`}>
-        {/* 3-Way Language Toggle (English | हिंदी | Hinglish) */}
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
           <span className={`text-[11px] font-bold inline-flex items-center gap-1 ${THEME.muted}`}>
             <Globe className="w-3.5 h-3.5 text-amber-300" /> Language
@@ -1145,7 +1248,7 @@ function GuestRatingPage({ slug }) {
         </div>
 
         <div className="space-y-3">
-          {questions.map((q, idx) => (
+          {questionCards.map((q, idx) => (
             <div key={idx} className={`p-4 flex flex-col items-start gap-2.5 ${THEME.subCard}`}>
               <div className="w-full flex items-center justify-between">
                 <span className="text-xs sm:text-sm font-bold text-white">{q.label}</span>
@@ -1156,7 +1259,7 @@ function GuestRatingPage({ slug }) {
                   <button
                     key={starNum}
                     type="button"
-                    onClick={() => q.setter(starNum)}
+                    onClick={() => handleStarClick(idx, starNum)}
                     className="p-0.5 transition transform hover:scale-110"
                     aria-label={`${starNum} stars`}
                   >
@@ -1257,7 +1360,6 @@ function GuestRatingPage({ slug }) {
             : ui.submitHigh}
         </button>
 
-        {/* Stacked Social Connect Buttons (Instagram, WhatsApp, YouTube) */}
         {hasSocialLinks && (
           <div className="pt-3 border-t border-white/15 flex flex-col gap-2.5">
             <span className={`text-[11px] font-semibold text-center ${THEME.muted}`}>
@@ -1338,6 +1440,12 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
 
   const isUnder18Login = ageGroup === 'UNDER_18';
 
+  const maskEmail = (raw) => {
+    const [user, domain] = (raw || '').split('@');
+    if (!domain) return raw;
+    return `${user.slice(0, 2)}***@${domain}`;
+  };
+
   useEffect(() => {
     if (resendTimer <= 0) return;
     const t = setInterval(() => setResendTimer((prev) => Math.max(0, prev - 1)), 1000);
@@ -1382,14 +1490,14 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
       if (!data) {
         setProfile({
           id: session.user.id,
-          email: session.user.email,
+          email: maskEmail(session.user.email),
           is_super_admin: serverIsAdmin,
           account_status: 'ACTIVE',
         });
       } else {
         const resolvedProfile = {
           ...data,
-          email: data.email || session.user.email,
+          email: data.email || maskEmail(session.user.email),
           is_super_admin: Boolean(data.is_super_admin || serverIsAdmin),
         };
         setProfile(resolvedProfile);
@@ -1407,12 +1515,6 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
     };
     fetchProfile();
   }, [session]);
-
-  const maskEmail = (raw) => {
-    const [user, domain] = (raw || '').split('@');
-    if (!domain) return raw;
-    return `${user.slice(0, 2)}***@${domain}`;
-  };
 
   const requestOtpViaServerGate = async (targetEmail) => {
     const cleanTarget = targetEmail.trim().toLowerCase();
@@ -1556,8 +1658,8 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
         }, { onConflict: 'id' });
         await supabase.from('consent_audit_logs').insert({
           user_id: data.user.id,
-          user_email: email.trim().toLowerCase(),
-          consent_type: `PARENTAL_DOUBLE_OTP:${parentEmail.trim().toLowerCase()}`,
+          user_email: maskEmail(email.trim().toLowerCase()),
+          consent_type: `PARENTAL_DOUBLE_OTP:${maskEmail(parentEmail.trim().toLowerCase())}`,
           granted: true,
           recorded_at: nowIso,
         });
@@ -1638,11 +1740,12 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
         marketing_consent_at: tickMarketingAt || null,
       }, { onConflict: 'id' });
 
+    const maskedAuditEmail = maskEmail(session.user.email);
     const auditRows = [
-      { user_id: session.user.id, user_email: session.user.email, consent_type: 'TERMS_AND_CONDITIONS', granted: true, recorded_at: tickTermsAt },
-      { user_id: session.user.id, user_email: session.user.email, consent_type: 'PRIVACY_POLICY_DPDP2023', granted: true, recorded_at: tickPrivacyAt },
-      { user_id: session.user.id, user_email: session.user.email, consent_type: profile?.is_under_18 ? 'AGE_UNDER_18_PARENT_VERIFIED' : 'AGE_18_PLUS_CONFIRMED', granted: true, recorded_at: tickAgeAt },
-      { user_id: session.user.id, user_email: session.user.email, consent_type: 'MARKETING_COMMUNICATIONS', granted: Boolean(tickMarketingAt), recorded_at: tickMarketingAt || new Date().toISOString() },
+      { user_id: session.user.id, user_email: maskedAuditEmail, consent_type: 'TERMS_AND_CONDITIONS', granted: true, recorded_at: tickTermsAt },
+      { user_id: session.user.id, user_email: maskedAuditEmail, consent_type: 'PRIVACY_POLICY_DPDP2023', granted: true, recorded_at: tickPrivacyAt },
+      { user_id: session.user.id, user_email: maskedAuditEmail, consent_type: profile?.is_under_18 ? 'AGE_UNDER_18_PARENT_VERIFIED' : 'AGE_18_PLUS_CONFIRMED', granted: true, recorded_at: tickAgeAt },
+      { user_id: session.user.id, user_email: maskedAuditEmail, consent_type: 'MARKETING_COMMUNICATIONS', granted: Boolean(tickMarketingAt), recorded_at: tickMarketingAt || new Date().toISOString() },
     ];
     await supabase.from('consent_audit_logs').insert(auditRows);
 
@@ -1653,7 +1756,7 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
       setProfile({
         ...(refreshed || profile || {}),
         id: session.user.id,
-        email: refreshed?.email || session.user.email,
+        email: refreshed?.email || maskedAuditEmail,
         full_name: refreshed?.full_name || ownerFullName.trim() || null,
         terms_accepted_at: tickTermsAt,
         privacy_accepted_at: tickPrivacyAt,
@@ -1860,7 +1963,6 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
                 </div>
               )}
 
-              {/* Fresh Turnstile Widget for OTP Resend */}
               <TurnstileWidget onVerify={setCaptchaToken} />
 
               <button
@@ -1933,7 +2035,7 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
           <div className="space-y-2">
             <h2 className="text-xl font-extrabold text-white">Account Scheduled for Deletion</h2>
             <p className="text-xs leading-relaxed text-stone-100">
-              Your account (<strong className="text-white">{session.user.email}</strong>) is currently deactivated and scheduled for permanent deletion on{' '}
+              Your account (<strong className="text-white">{maskEmail(session.user.email)}</strong>) is currently deactivated and scheduled for permanent deletion on{' '}
               <strong className="text-amber-300">{deleteDateStr}</strong>.
             </p>
             <p className="text-xs leading-relaxed text-stone-200">
@@ -2103,14 +2205,12 @@ function SuperAdminDashboard({ session }) {
   const [youtubeHandle, setYoutubeHandle] = useState('');
   const [payMethod, setPayMethod] = useState('CASH');
 
-  // Global Supabase-Synced Plans Catalog (Shared across all devices)
   const [plansCatalog, setPlansCatalog] = useState(() => getCachedPlansCatalog());
   const [selectedPlanId, setSelectedPlanId] = useState(() => {
     const existing = getCachedPlansCatalog();
     return existing[0]?.id || 'CUSTOM';
   });
 
-  // Super Admin New Plan & Offer Builder Panel State (Bundle set first, then choose where discount applies)
   const [planBuilderOpen, setPlanBuilderOpen] = useState(true);
   const [savingPlanBusy, setSavingPlanBusy] = useState(false);
   const [newPlanName, setNewPlanName] = useState('');
@@ -2118,12 +2218,11 @@ function SuperAdminDashboard({ session }) {
   const [newPlanAmount, setNewPlanAmount] = useState(399);
   const [newPlanMonths, setNewPlanMonths] = useState(3);
   const [newPlanBundlePrice, setNewPlanBundlePrice] = useState(0);
-  const [newPlanDiscountTarget, setNewPlanDiscountTarget] = useState('ORIGINAL'); // 'ORIGINAL' | 'BUNDLE'
+  const [newPlanDiscountTarget, setNewPlanDiscountTarget] = useState('ORIGINAL');
   const [newPlanDiscountType, setNewPlanDiscountType] = useState('FLAT');
   const [newPlanDiscountValue, setNewPlanDiscountValue] = useState(0);
   const [newPlanExtraFreeMonth, setNewPlanExtraFreeMonth] = useState(false);
 
-  // Ad-hoc Custom Plan Builder State (Assign New Stand)
   const [customPlanLabel, setCustomPlanLabel] = useState('Custom Plan');
   const [customPlanMonths, setCustomPlanMonths] = useState(1);
   const [customPlanStandPrice, setCustomPlanStandPrice] = useState(0);
@@ -2131,7 +2230,6 @@ function SuperAdminDashboard({ session }) {
   const [customPlanDiscount, setCustomPlanDiscount] = useState(0);
   const [customPlanFreeMonth, setCustomPlanFreeMonth] = useState(false);
 
-  // Bundle & Bulk Order Pricing State (Set bundle price first, then discount on bundle price)
   const [selectedForBundle, setSelectedForBundle] = useState([]);
   const [newBundleTitle, setNewBundleTitle] = useState('');
   const [customBundlePrice, setCustomBundlePrice] = useState(0);
@@ -2169,7 +2267,6 @@ function SuperAdminDashboard({ session }) {
     };
   }, [editStand]);
 
-  // Live preview calculation for the New Plan Builder Panel
   const livePlanPreview = computePlanMetrics({
     standPrice: newPlanStandPrice,
     planAmount: newPlanAmount,
@@ -2181,7 +2278,6 @@ function SuperAdminDashboard({ session }) {
     extraFreeMonth: newPlanExtraFreeMonth,
   });
 
-  // Live preview calculation for ad-hoc CUSTOM option inside Assign Stand
   const adhocCustomPreview = computePlanMetrics({
     standPrice: customPlanStandPrice,
     planAmount: customPlanPrice,
@@ -2193,7 +2289,6 @@ function SuperAdminDashboard({ session }) {
     extraFreeMonth: customPlanFreeMonth,
   });
 
-  // Live preview for Bundle Builder discount on Bundle Price
   const safeBundleOrig = Math.max(0, Number(customBundlePrice) || 0);
   const safeBundleDiscInput = Math.max(0, Number(bundleDiscountValue) || 0);
   const rawBundleDisc =
@@ -2598,7 +2693,7 @@ function SuperAdminDashboard({ session }) {
       .eq('id', stand.id);
     const paidAmount = stand.plan_amount ?? planObj.price;
     setMsg(`Payment confirmed (₹${paidAmount}) & extended +${planObj.days} days for ${stand.stand_slug}.`);
-    if (stand.owner_email) {
+    if (stand.owner_email && !stand.owner_email.includes('***@')) {
       sendActivationEmailReceipt({
         ownerEmail: stand.owner_email.trim().toLowerCase(),
         standSlug: stand.stand_slug,
@@ -2694,7 +2789,6 @@ function SuperAdminDashboard({ session }) {
           </div>
 
           <form onSubmit={handleCreateNewCatalogPlan} className="space-y-4">
-            {/* Step 1: Base Prices, Months-to-Days & Bundle Price */}
             <div className="grid sm:grid-cols-3 gap-3 text-xs">
               <div>
                 <label className="block font-bold mb-1 text-white">Plan Name</label>
@@ -2775,7 +2869,6 @@ function SuperAdminDashboard({ session }) {
               </div>
             </div>
 
-            {/* Step 2: Choose Where to Apply Discount (Original Price vs Bundle Price) + Discount Amount */}
             <div className={`p-4 grid sm:grid-cols-2 gap-4 items-center ${THEME.subCard}`}>
               <div className="space-y-1.5">
                 <label className="block text-xs font-extrabold text-amber-300">
@@ -2842,7 +2935,6 @@ function SuperAdminDashboard({ session }) {
               </div>
             </div>
 
-            {/* Admin Live Original Price vs Discounted Price Summary Bar */}
             <div className={`p-4 flex flex-wrap items-center justify-between gap-4 ${THEME.subCard}`}>
               <div className="space-y-1.5">
                 <div className="text-[11px] uppercase tracking-wider font-bold text-stone-400">
@@ -2850,7 +2942,6 @@ function SuperAdminDashboard({ session }) {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-4">
-                  {/* Single / Original Price Display */}
                   <div>
                     <span className="text-[10px] uppercase font-bold text-stone-400 block">Single Stand + Plan</span>
                     {livePlanPreview.appliedDiscount > 0 && livePlanPreview.discountTarget === 'ORIGINAL' ? (
@@ -2872,7 +2963,6 @@ function SuperAdminDashboard({ session }) {
                     )}
                   </div>
 
-                  {/* Bundle Price Display (when configured) */}
                   {livePlanPreview.bundlePrice > 0 && (
                     <div className="pl-4 border-l border-white/15">
                       <span className="text-[10px] uppercase font-bold text-stone-400 block">Bundle Price</span>
@@ -2914,7 +3004,6 @@ function SuperAdminDashboard({ session }) {
             </div>
           </form>
 
-          {/* Saved Custom Plans Catalog (Synced from Supabase) */}
           <div className="space-y-2.5 pt-2 border-t border-white/15">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
@@ -3043,7 +3132,6 @@ function SuperAdminDashboard({ session }) {
           <input type="text" value={bundleName} onChange={(e) => setBundleName(e.target.value)} placeholder="Bundle / Bulk Label (optional)" className={THEME.input} />
           <input type="text" required value={placeId} onChange={(e) => setPlaceId(e.target.value)} placeholder="Google Place ID or HTTPS Review Link" className={THEME.input} />
 
-          {/* Prefixed Instagram Field */}
           <div className="flex items-center rounded-xl border border-white/25 bg-stone-900 overflow-hidden focus-within:border-amber-400">
             <span className="px-2.5 py-2.5 text-[11px] font-mono text-pink-300 bg-white/5 border-r border-white/10 shrink-0 select-none">
               instagram.com/
@@ -3057,7 +3145,6 @@ function SuperAdminDashboard({ session }) {
             />
           </div>
 
-          {/* Prefixed WhatsApp Field (+91 + 10 digits) */}
           <div className="flex items-center rounded-xl border border-white/25 bg-stone-900 overflow-hidden focus-within:border-amber-400">
             <span className="px-2.5 py-2.5 text-[11px] font-mono text-emerald-300 bg-white/5 border-r border-white/10 shrink-0 select-none">
               wa.me/+91
@@ -3073,7 +3160,6 @@ function SuperAdminDashboard({ session }) {
             />
           </div>
 
-          {/* Prefixed YouTube Field */}
           <div className="flex items-center rounded-xl border border-white/25 bg-stone-900 overflow-hidden focus-within:border-amber-400">
             <span className="px-2.5 py-2.5 text-[11px] font-mono text-red-300 bg-white/5 border-r border-white/10 shrink-0 select-none">
               youtube.com/@
@@ -3088,7 +3174,6 @@ function SuperAdminDashboard({ session }) {
           </div>
         </div>
 
-        {/* Ad-Hoc Custom Plan Controls when CUSTOM is selected */}
         {selectedPlanId === 'CUSTOM' && (
           <div className={`p-4 space-y-3 ${THEME.subCard}`}>
             <div className="grid sm:grid-cols-5 gap-3">
@@ -3214,7 +3299,7 @@ function SuperAdminDashboard({ session }) {
         </div>
       </form>
 
-      {/* Bundle & Bulk Order Pricing Builder (Set Bundle Price First, Then Discount on Bundle Price) */}
+      {/* Bundle & Bulk Order Pricing Builder */}
       <div className={`p-5 space-y-3 ${THEME.card}`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5">
@@ -3452,7 +3537,7 @@ function SuperAdminDashboard({ session }) {
 
             <div className="grid sm:grid-cols-2 gap-3 text-xs">
               <div className="sm:col-span-2">
-                <label className="block font-bold mb-1 text-white">Owner Email (Primary Key — Reassign Ownership)</label>
+                <label className="block font-bold mb-1 text-white">Owner Email (Enter full email to reassign ownership)</label>
                 <input type="email" required value={editForm.owner_email} onChange={(e) => setEditForm({ ...editForm, owner_email: e.target.value })} className={THEME.input} />
               </div>
               <div>
@@ -3598,7 +3683,7 @@ function SuperAdminDashboard({ session }) {
   );
 }
 
-/* ==================== 5. SHOP OWNER DASHBOARD (3 STRUCTURED SECTIONS) ==================== */
+/* ==================== 5. SHOP OWNER DASHBOARD (3 STRUCTURED SECTIONS + QUESTION PICKER) ==================== */
 function ShopOwnerDashboard({ session, profile, onGoHome }) {
   const [stands, setStands] = useState([]);
   const [logs, setLogs] = useState([]);
@@ -3609,13 +3694,21 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
   const [analyticsStandId, setAnalyticsStandId] = useState('ALL');
   const [receive15dReports, setReceive15dReports] = useState(profile?.receive_15d_reports !== false);
 
-  // Global Supabase-Synced Plans Catalog (Shared across desktop & mobile)
   const [plansCatalog, setPlansCatalog] = useState(() => getCachedPlansCatalog());
 
   const [payStand, setPayStand] = useState(null);
   const [selectedPlanId, setSelectedPlanId] = useState('');
   const [selectedPayMethod, setSelectedPayMethod] = useState('CASH');
   const [payNotice, setPayNotice] = useState('');
+
+  // Survey Questions & Keywords Modal State
+  const [questionModalStand, setQuestionModalStand] = useState(null);
+  const [selectedQuestionIds, setSelectedQuestionIds] = useState(['quality', 'staff', 'cleanliness']);
+  const [customQuestionInput, setCustomQuestionInput] = useState('');
+  const [reviewKeywordsInput, setReviewKeywordsInput] = useState('');
+  const [questionCategoryFilter, setQuestionCategoryFilter] = useState('ALL');
+  const [questionSaveError, setQuestionSaveError] = useState('');
+  const [questionSaveBusy, setQuestionSaveBusy] = useState(false);
 
   const [socialModalStand, setSocialModalStand] = useState(null);
   const [ownerIgHandle, setOwnerIgHandle] = useState('');
@@ -3635,20 +3728,23 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
   const [delError, setDelError] = useState('');
   const [delBusy, setDelBusy] = useState(false);
 
+  const maskOwnerEmail = (raw) => {
+    const [user, domain] = (raw || '').split('@');
+    if (!domain) return raw;
+    return `${user.slice(0, 2)}***@${domain}`;
+  };
+
+  // Relies directly on PostgreSQL RLS (owner_email_hash blind index) instead of plaintext client-side email matching
   const loadOwnerData = async () => {
     const remotePlans = await fetchGlobalPlansCatalog();
     setPlansCatalog(remotePlans);
 
-    const userEmail = (session.user.email || '').trim().toLowerCase();
     const { data: sData } = await supabase
       .from('qr_stands')
       .select('*')
-      .ilike('owner_email', userEmail)
       .order('created_at', { ascending: false });
 
-    const ownerStands = (sData || []).filter(
-      (s) => (s.owner_email || '').trim().toLowerCase() === userEmail
-    );
+    const ownerStands = sData || [];
     setStands(ownerStands);
 
     if (ownerStands.length > 0) {
@@ -3668,12 +3764,12 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
   useEffect(() => { loadOwnerData(); }, [session]);
 
   useEffect(() => {
-    const hasOpenModal = Boolean(payStand || socialModalStand || cancelStand || deleteAllModal);
+    const hasOpenModal = Boolean(payStand || questionModalStand || socialModalStand || cancelStand || deleteAllModal);
     document.body.style.overflow = hasOpenModal ? 'hidden' : '';
     return () => {
       document.body.style.overflow = '';
     };
-  }, [payStand, socialModalStand, cancelStand, deleteAllModal]);
+  }, [payStand, questionModalStand, socialModalStand, cancelStand, deleteAllModal]);
 
   const toggle15dEmailPreference = async () => {
     const nextVal = !receive15dReports;
@@ -3683,6 +3779,93 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
       .update({ receive_15d_reports: nextVal })
       .eq('id', session.user.id);
     setPayNotice(nextVal ? '15-Day Automated Survey Report Emails enabled.' : '15-Day Automated Survey Report Emails paused.');
+  };
+
+  const openQuestionsModal = (s) => {
+    const normalized = normalizeStandQuestions(s.survey_questions);
+    const matchedIds = normalized
+      .filter((q) => QUESTION_LIBRARY.some((lib) => lib.id === q.id))
+      .map((q) => q.id);
+    const customItem = normalized.find((q) => !QUESTION_LIBRARY.some((lib) => lib.id === q.id));
+
+    setQuestionModalStand(s);
+    setSelectedQuestionIds(matchedIds.length > 0 ? matchedIds.slice(0, 3) : ['quality', 'staff', 'cleanliness']);
+    setCustomQuestionInput(customItem ? customItem.en : '');
+    setReviewKeywordsInput(s.review_keywords || '');
+    setQuestionCategoryFilter('ALL');
+    setQuestionSaveError('');
+  };
+
+  const toggleQuestionChoice = (qId) => {
+    setQuestionSaveError('');
+    setSelectedQuestionIds((prev) => {
+      if (prev.includes(qId)) {
+        return prev.filter((id) => id !== qId);
+      }
+      const maxSlots = customQuestionInput.trim() ? 2 : 3;
+      if (prev.length >= maxSlots) {
+        setQuestionSaveError(`You can select up to ${maxSlots} preset questions${customQuestionInput.trim() ? ' when using 1 custom question' : ''}. Uncheck one first.`);
+        return prev;
+      }
+      return [...prev, qId];
+    });
+  };
+
+  const saveStandQuestionsAndKeywords = async (e) => {
+    e.preventDefault();
+    if (!questionModalStand) return;
+
+    const chosenObjects = selectedQuestionIds
+      .map((id) => QUESTION_LIBRARY.find((q) => q.id === id))
+      .filter(Boolean);
+
+    const cleanCustom = customQuestionInput.trim().replace(/[<>{}]/g, '').slice(0, 90);
+    if (cleanCustom) {
+      chosenObjects.push({
+        id: 'custom_owner',
+        category: 'Custom',
+        en: cleanCustom,
+        hi: cleanCustom,
+        hinglish: cleanCustom,
+        phraseEn: cleanCustom.toLowerCase(),
+        phraseHi: cleanCustom,
+        phraseHinglish: cleanCustom,
+      });
+    }
+
+    if (chosenObjects.length !== 3) {
+      setQuestionSaveError(`Please select exactly 3 questions total (currently ${chosenObjects.length} selected).`);
+      return;
+    }
+
+    const cleanKeywords = reviewKeywordsInput
+      .split(',')
+      .map((k) => k.trim().replace(/[<>{}]/g, ''))
+      .filter(Boolean)
+      .slice(0, 6)
+      .join(', ')
+      .slice(0, 140);
+
+    setQuestionSaveBusy(true);
+    setQuestionSaveError('');
+
+    const { error } = await supabase
+      .from('qr_stands')
+      .update({
+        survey_questions: chosenObjects,
+        review_keywords: cleanKeywords || null,
+      })
+      .eq('id', questionModalStand.id);
+
+    setQuestionSaveBusy(false);
+
+    if (error) {
+      setQuestionSaveError(error.message);
+    } else {
+      setPayNotice(`Saved 3 custom survey questions & review keywords for ${questionModalStand.stand_slug}!`);
+      setQuestionModalStand(null);
+      loadOwnerData();
+    }
   };
 
   const openSocialLinksModal = (s) => {
@@ -3823,7 +4006,6 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
     plansCatalog
   );
 
-  // Last 15-day analytics calculations (above return)
   const fifteenDaysAgoMs = Date.now() - 15 * 24 * 60 * 60 * 1000;
   const recent15dLogs = logs.filter((l) => {
     const isWithin15d = new Date(l.created_at).getTime() >= fifteenDaysAgoMs;
@@ -3926,9 +4108,14 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
     ? resolvePlanDetails(payStand.plan_type, payStand.plan_amount, plansCatalog)
     : null;
 
+  const questionCategories = ['ALL', ...Array.from(new Set(QUESTION_LIBRARY.map((q) => q.category)))];
+  const filteredQuestionLibrary =
+    questionCategoryFilter === 'ALL'
+      ? QUESTION_LIBRARY
+      : QUESTION_LIBRARY.filter((q) => q.category === questionCategoryFilter);
+
   return (
     <div className="max-w-6xl mx-auto px-4 py-8 space-y-8">
-      {/* Quick Section Jump Navigation */}
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <a href="#section-account" className={`px-3.5 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 ${THEME.card}`}>
           <User className="w-3.5 h-3.5 text-amber-300" /> 1. My Account
@@ -3976,7 +4163,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white">Shop Owner Dashboard</h1>
             <p className={`text-xs ${THEME.muted}`}>
               {profile.full_name ? <strong className="text-white">{profile.full_name} • </strong> : ''}
-              {session.user.email} • {stands.length} Assigned QR/NFC Stand(s)
+              {profile.email || maskOwnerEmail(session.user.email)} • {stands.length} Assigned QR/NFC Stand(s)
             </p>
           </div>
 
@@ -4227,7 +4414,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
 
         {visibleStands.length === 0 ? (
           <div className={`p-8 text-center text-sm ${THEME.card}`}>
-            No QR stands are linked to <strong className="text-white">{session.user.email}</strong> yet. Contact sales@feedbackpulse101.in or +91 8827379677 to order or link your stand.
+            No QR stands are linked to <strong className="text-white">{profile.email || maskOwnerEmail(session.user.email)}</strong> yet. Contact sales@feedbackpulse101.in or +91 8827379677 to order or link your stand.
           </div>
         ) : (
           <div className="grid md:grid-cols-2 gap-5">
@@ -4235,6 +4422,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
               const daysLeft = getDaysLeft(s.subscription_expires_at);
               const shareUrl = `${window.location.origin}/r/${s.stand_slug}`;
               const currentPlan = resolvePlanDetails(s.plan_type, s.plan_amount, plansCatalog);
+              const standQs = normalizeStandQuestions(s.survey_questions);
               const expiryDateLabel = s.subscription_expires_at
                 ? new Date(s.subscription_expires_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
                 : 'Active';
@@ -4270,6 +4458,21 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
                     </span>
                   </div>
 
+                  {/* Active 3 Survey Questions & Keywords Summary Pill */}
+                  <div className={`p-3 text-[11px] space-y-1 ${THEME.subCard}`}>
+                    <div className="font-bold text-amber-300 flex items-center gap-1">
+                      <HelpCircle className="w-3.5 h-3.5" /> Active 3 Survey Questions:
+                    </div>
+                    <div className="text-stone-200 truncate">
+                      1. {standQs[0].en} • 2. {standQs[1].en} • 3. {standQs[2].en}
+                    </div>
+                    {s.review_keywords && (
+                      <div className="text-emerald-300 font-semibold truncate">
+                        Keywords: {s.review_keywords}
+                      </div>
+                    )}
+                  </div>
+
                   <div className={`flex items-center justify-between gap-2 p-2.5 text-xs ${THEME.subCard}`}>
                     <span className="truncate font-mono text-stone-200">{shareUrl}</span>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -4297,6 +4500,14 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
 
                     <button
                       type="button"
+                      onClick={() => openQuestionsModal(s)}
+                      className={`py-2.5 px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1 ${THEME.badgePill}`}
+                    >
+                      <HelpCircle className="w-3.5 h-3.5" /> 3 Questions
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => openSocialLinksModal(s)}
                       className={`py-2.5 px-3 rounded-xl text-xs font-bold ${THEME.badgePill}`}
                     >
@@ -4319,7 +4530,138 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
         )}
       </section>
 
-      {/* MODAL 1: Subscription Renewal (Pinned Header & Confirm Footer, Scroll-Locked Background, Global DB Plans) */}
+      {/* MODAL: Customize 3 Survey Questions & Review Keywords */}
+      {questionModalStand && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-[100] overscroll-contain">
+          <form onSubmit={saveStandQuestionsAndKeywords} className={`max-w-xl w-full max-h-[88vh] flex flex-col overflow-hidden ${THEME.card}`}>
+            <div className="p-5 pb-3 border-b border-white/15 flex justify-between items-center shrink-0">
+              <div>
+                <h3 className="font-extrabold text-base text-white">Choose 3 Survey Questions &amp; Keywords — {questionModalStand.stand_slug}</h3>
+                <p className="text-[11px] text-stone-300 mt-0.5">
+                  Pick any 3 questions for your business. Suggested guest reviews will naturally highlight these topics and keywords.
+                </p>
+              </div>
+              <button type="button" onClick={() => setQuestionModalStand(null)} className="p-1 rounded-lg hover:bg-white/15">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
+              {questionSaveError && (
+                <div className="p-3 rounded-xl bg-rose-500/25 border border-rose-400/40 text-rose-100 font-bold">
+                  {questionSaveError}
+                </div>
+              )}
+
+              {/* Category Filter Chips */}
+              <div className="flex flex-wrap gap-1.5">
+                {questionCategories.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setQuestionCategoryFilter(cat)}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                      questionCategoryFilter === cat
+                        ? 'bg-amber-400 text-stone-950'
+                        : 'bg-stone-900 border border-white/15 text-stone-300 hover:text-white'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              {/* Curated Question Bank */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-extrabold text-amber-300">
+                    Select Preset Questions ({selectedQuestionIds.length + (customQuestionInput.trim() ? 1 : 0)} / 3 Selected)
+                  </span>
+                </div>
+
+                <div className="grid sm:grid-cols-2 gap-2">
+                  {filteredQuestionLibrary.map((q) => {
+                    const checked = selectedQuestionIds.includes(q.id);
+                    return (
+                      <button
+                        key={q.id}
+                        type="button"
+                        onClick={() => toggleQuestionChoice(q.id)}
+                        className={`p-3 rounded-xl border text-left transition flex items-start gap-2.5 ${
+                          checked
+                            ? 'border-amber-300 bg-amber-400/20 text-white font-bold'
+                            : 'border-white/15 bg-stone-900 text-stone-200 hover:border-white/35'
+                        }`}
+                      >
+                        <span className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center text-[10px] shrink-0 ${
+                          checked ? 'bg-amber-400 text-stone-950 font-extrabold' : 'border border-white/30'
+                        }`}>
+                          {checked ? '✓' : ''}
+                        </span>
+                        <div>
+                          <div>{q.en}</div>
+                          <div className="text-[10px] text-stone-400 font-normal mt-0.5">{q.category}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Optional 1 Custom Question Slot */}
+              <div className={`p-3.5 space-y-1.5 ${THEME.subCard}`}>
+                <label className="block font-bold text-amber-300">
+                  Optional: Type Your Own Custom Question (Replaces 1 preset slot)
+                </label>
+                <input
+                  type="text"
+                  maxLength={90}
+                  value={customQuestionInput}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCustomQuestionInput(val);
+                    if (val.trim() && selectedQuestionIds.length > 2) {
+                      setSelectedQuestionIds((prev) => prev.slice(0, 2));
+                    }
+                  }}
+                  placeholder="e.g. Cold Coffee & Sandwich Taste (leave blank to use 3 presets)"
+                  className={THEME.input}
+                />
+              </div>
+
+              {/* Business Highlight Keywords */}
+              <div className={`p-3.5 space-y-1.5 ${THEME.subCard}`}>
+                <label className="block font-bold text-emerald-300">
+                  Business Highlight Keywords (Comma-separated, optional)
+                </label>
+                <input
+                  type="text"
+                  maxLength={140}
+                  value={reviewKeywordsInput}
+                  onChange={(e) => setReviewKeywordsInput(e.target.value)}
+                  placeholder="e.g. paneer tikka, filter coffee, quick billing"
+                  className={THEME.input}
+                />
+                <p className="text-[11px] text-stone-300">
+                  These keywords are naturally woven into the suggested guest reviews so they sound authentic and boost local Google Maps search relevance.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-5 pt-3 border-t border-white/15 shrink-0 bg-stone-950/95">
+              <button
+                type="submit"
+                disabled={questionSaveBusy}
+                className={`w-full py-3 rounded-2xl text-sm disabled:opacity-50 ${THEME.primaryBtn}`}
+              >
+                {questionSaveBusy ? 'Saving Questions...' : 'Save 3 Questions & Review Keywords'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL 1: Subscription Renewal */}
       {payStand && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-[100] overscroll-contain">
           <div className={`max-w-lg w-full max-h-[85vh] flex flex-col overflow-hidden ${THEME.card}`}>
@@ -4333,7 +4675,6 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
                 Location: <strong className="text-white">{payStand.location_label || 'Main'}</strong> • Time Left: <strong className="text-amber-300">{getDaysLeft(payStand.subscription_expires_at)} days</strong>. Select a plan below:
               </p>
 
-              {/* Assigned Plan for This Stand */}
               {assignedStandPlan && (
                 <button
                   type="button"
@@ -4361,7 +4702,6 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
                 </button>
               )}
 
-              {/* Super Admin Created Plans (Synced from Supabase across all devices) */}
               {plansCatalog.filter((p) => p.id !== assignedStandPlan?.id).length > 0 && (
                 <div className="grid sm:grid-cols-2 gap-2.5">
                   {plansCatalog
@@ -4445,7 +4785,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
         </div>
       )}
 
-      {/* MODAL: Configure Verified Instagram, WhatsApp & YouTube Links (Prefixed Inputs) */}
+      {/* MODAL: Configure Verified Instagram, WhatsApp & YouTube Links */}
       {socialModalStand && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-[100] overscroll-contain">
           <form onSubmit={saveOwnerSocialLinks} className={`max-w-md w-full p-6 space-y-4 ${THEME.card}`}>
@@ -4528,7 +4868,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
               <button onClick={() => setCancelStand(null)} className="p-1 rounded-lg hover:bg-white/15"><X className="w-5 h-5" /></button>
             </div>
             <p className={`text-xs ${THEME.muted}`}>
-              Cancelling requires verifying an <strong>8-digit OTP PIN</strong> sent to <strong className="text-white">{session.user.email}</strong>.
+              Cancelling requires verifying an <strong>8-digit OTP PIN</strong> sent to <strong className="text-white">{profile.email || maskOwnerEmail(session.user.email)}</strong>.
             </p>
             {cancelError && <div className="p-3 rounded-xl bg-rose-500/25 border border-rose-400/40 text-rose-100 text-xs font-bold">{cancelError}</div>}
             {!cancelOtpSent ? (
