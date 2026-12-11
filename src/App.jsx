@@ -1031,7 +1031,7 @@ function GuestRatingPage({ slug }) {
     setClosedTabNotice(true);
   };
 
-  const recordFeedbackServerGated = async (rowPayload, { isFollowUp = false } = {}) => {
+  const recordFeedbackServerGated = async (rowPayload) => {
     try {
       const gateRes = await fetch('/api/submit-feedback', {
         method: 'POST',
@@ -1039,7 +1039,6 @@ function GuestRatingPage({ slug }) {
         body: JSON.stringify({
           ...rowPayload,
           captchaToken,
-          isFollowUp,
         }),
       });
       if (gateRes.status !== 404 && gateRes.status !== 405) {
@@ -1050,7 +1049,7 @@ function GuestRatingPage({ slug }) {
         return { error: null };
       }
     } catch {
-      if (TURNSTILE_SITE_KEY && !isFollowUp) {
+      if (TURNSTILE_SITE_KEY) {
         return { error: { message: 'Security verification gate unreachable. Please check your connection and try again.' } };
       }
     }
@@ -1088,6 +1087,7 @@ function GuestRatingPage({ slug }) {
     setSubmitting(false);
 
     if (error) {
+      setCaptchaToken('');
       setErrorMsg(
         error.message.toLowerCase().includes('rate limit')
           ? 'Too many submissions. Please try again shortly.'
@@ -1097,6 +1097,7 @@ function GuestRatingPage({ slug }) {
     }
 
     if (lowScore) {
+      setCaptchaToken('');
       setLowScorePage(true);
     } else {
       await copyReviewToClipboard(reviewText);
@@ -1115,18 +1116,27 @@ function GuestRatingPage({ slug }) {
       closePageSafely();
       return;
     }
-    await recordFeedbackServerGated(
-      {
-        stand_id: stand.id,
-        stand_slug: stand.stand_slug,
-        rating_score: totalStars || 1,
-        feedback_text: `[Voluntary Follow-up | Total:${totalStars}/15] ${reviewText.trim()}`.slice(0, 1000),
-        customer_contact: contact.trim().slice(0, 120),
-        routed_to_google: false,
-      },
-      { isFollowUp: true }
-    );
-    setPrivateSaved(true);
+    if (TURNSTILE_SITE_KEY && !captchaToken) {
+      setErrorMsg('Please complete the human verification check before sending contact details.');
+      return;
+    }
+    setSubmitting(true);
+    setErrorMsg('');
+    const { error } = await recordFeedbackServerGated({
+      stand_id: stand.id,
+      stand_slug: stand.stand_slug,
+      rating_score: totalStars || 1,
+      feedback_text: `[Voluntary Follow-up | Total:${totalStars}/15] ${reviewText.trim()}`.slice(0, 1000),
+      customer_contact: contact.trim().slice(0, 120),
+      routed_to_google: false,
+    });
+    setSubmitting(false);
+    if (!error) {
+      setPrivateSaved(true);
+    } else {
+      setCaptchaToken('');
+      setErrorMsg(error.message || 'Could not save contact details.');
+    }
   };
 
   if (loading) return <div className="py-20 text-center text-sm text-white font-semibold">Loading survey...</div>;
@@ -1179,10 +1189,16 @@ function GuestRatingPage({ slug }) {
                   placeholder={ui.followUpPlaceholder}
                   className={THEME.input}
                 />
-                <button type="submit" className={`px-4 py-2 rounded-xl text-xs shrink-0 ${THEME.primaryBtn}`}>
-                  {ui.sendBtn}
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className={`px-4 py-2 rounded-xl text-xs shrink-0 disabled:opacity-50 ${THEME.primaryBtn}`}
+                >
+                  {submitting ? '...' : ui.sendBtn}
                 </button>
               </div>
+              <TurnstileWidget onVerify={setCaptchaToken} />
+              {errorMsg && <p className="text-[11px] font-bold text-rose-300">{errorMsg}</p>}
             </form>
           ) : (
             <div className="p-3 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-bold">
@@ -2243,6 +2259,7 @@ function SuperAdminDashboard({ session }) {
   const [editStand, setEditStand] = useState(null);
   const [editForm, setEditForm] = useState({
     owner_email: '',
+    current_masked_email: '',
     business_name: '',
     stand_slug: '',
     location_label: '',
@@ -2544,7 +2561,8 @@ function SuperAdminDashboard({ session }) {
     const inCatalog = plansCatalog.some((p) => p.id === s.plan_type);
     setEditStand(s);
     setEditForm({
-      owner_email: s.owner_email || '',
+      owner_email: '',
+      current_masked_email: s.owner_email || 'Unassigned',
       business_name: s.business_name || '',
       stand_slug: s.stand_slug || '',
       location_label: s.location_label || '',
@@ -2604,30 +2622,40 @@ function SuperAdminDashboard({ session }) {
       ? new Date(`${editForm.expiry_date_input}T23:59:59.000Z`).toISOString()
       : editStand.subscription_expires_at;
 
+    const updatePayload = {
+      business_name: editForm.business_name.trim(),
+      stand_slug: editForm.stand_slug.trim().toUpperCase(),
+      location_label: editForm.location_label.trim() || 'Main Counter',
+      bundle_name: editForm.bundle_name.trim() || null,
+      google_review_url: normalizedReviewUrl,
+      instagram_url: cleanIg || null,
+      whatsapp_url: cleanWa || null,
+      youtube_url: cleanYt || null,
+      plan_type: planTypeToSave,
+      plan_amount: planPriceToSave,
+      subscription_expires_at: nextExpiryIso,
+      is_active: editForm.is_active,
+      payment_status: editForm.is_active ? 'ACTIVE' : 'CANCELLED',
+      scheduled_delete_at: null,
+    };
+
+    const newOwnerClean = editForm.owner_email.trim().toLowerCase();
+    if (newOwnerClean && !newOwnerClean.includes('***@')) {
+      updatePayload.owner_email = newOwnerClean;
+    }
+
     const { error } = await supabase
       .from('qr_stands')
-      .update({
-        owner_email: editForm.owner_email.trim().toLowerCase(),
-        business_name: editForm.business_name.trim(),
-        stand_slug: editForm.stand_slug.trim().toUpperCase(),
-        location_label: editForm.location_label.trim() || 'Main Counter',
-        bundle_name: editForm.bundle_name.trim() || null,
-        google_review_url: normalizedReviewUrl,
-        instagram_url: cleanIg || null,
-        whatsapp_url: cleanWa || null,
-        youtube_url: cleanYt || null,
-        plan_type: planTypeToSave,
-        plan_amount: planPriceToSave,
-        subscription_expires_at: nextExpiryIso,
-        is_active: editForm.is_active,
-        payment_status: editForm.is_active ? 'ACTIVE' : 'CANCELLED',
-        scheduled_delete_at: null,
-      })
+      .update(updatePayload)
       .eq('id', editStand.id);
 
     if (error) setMsg(`Reassign error: ${error.message}`);
     else {
-      setMsg(`Updated & reassigned ${editForm.stand_slug.toUpperCase()} to ${editForm.owner_email.trim().toLowerCase()}!`);
+      setMsg(
+        `Updated ${editForm.stand_slug.toUpperCase()}${
+          newOwnerClean && !newOwnerClean.includes('***@') ? ` and reassigned to ${newOwnerClean}` : ''
+        }!`
+      );
       setEditStand(null);
       loadAllStands();
     }
@@ -3537,8 +3565,16 @@ function SuperAdminDashboard({ session }) {
 
             <div className="grid sm:grid-cols-2 gap-3 text-xs">
               <div className="sm:col-span-2">
-                <label className="block font-bold mb-1 text-white">Owner Email (Enter full email to reassign ownership)</label>
-                <input type="email" required value={editForm.owner_email} onChange={(e) => setEditForm({ ...editForm, owner_email: e.target.value })} className={THEME.input} />
+                <label className="block font-bold mb-1 text-white">
+                  Reassign Owner Email (Current: <span className="text-amber-300">{editForm.current_masked_email}</span> — leave blank to keep current)
+                </label>
+                <input
+                  type="email"
+                  value={editForm.owner_email}
+                  onChange={(e) => setEditForm({ ...editForm, owner_email: e.target.value })}
+                  placeholder="Enter new owner email only if changing ownership"
+                  className={THEME.input}
+                />
               </div>
               <div>
                 <label className="block font-bold mb-1 text-white">Business Name</label>
@@ -3734,14 +3770,14 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
     return `${user.slice(0, 2)}***@${domain}`;
   };
 
-  // Relies directly on PostgreSQL RLS (owner_email_hash blind index) instead of plaintext client-side email matching
+  // Relies directly on PostgreSQL RLS (owner_email_hash blind index) and selects only safe non-encrypted columns
   const loadOwnerData = async () => {
     const remotePlans = await fetchGlobalPlansCatalog();
     setPlansCatalog(remotePlans);
 
     const { data: sData } = await supabase
       .from('qr_stands')
-      .select('*')
+      .select('id, stand_slug, business_name, location_label, bundle_name, google_review_url, instagram_url, whatsapp_url, youtube_url, plan_type, plan_amount, payment_method, payment_status, is_active, subscription_expires_at, survey_questions, review_keywords, created_at')
       .order('created_at', { ascending: false });
 
     const ownerStands = sData || [];
@@ -3751,7 +3787,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
       const standIds = ownerStands.map((s) => s.id);
       const { data: lData } = await supabase
         .from('feedback_logs')
-        .select('*')
+        .select('id, stand_id, rating_score, feedback_text, customer_contact, routed_to_google, created_at')
         .in('stand_id', standIds)
         .order('created_at', { ascending: false })
         .limit(100);
@@ -3919,13 +3955,19 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
   const downloadOwnerData = async () => {
     const { data: consentLogs } = await supabase
       .from('consent_audit_logs')
-      .select('*')
+      .select('id, user_email, consent_type, granted, recorded_at')
       .eq('user_id', session.user.id);
+
+    const safeProfile = {
+      ...profile,
+      email: maskOwnerEmail(session.user.email),
+      full_name: profile?.full_name && !profile.full_name.includes('@') ? profile.full_name : null,
+    };
 
     const exportPayload = {
       exported_at: new Date().toISOString(),
       retention_policy: 'Account deletion enters a 15-day payment recovery window before permanent erasure.',
-      owner_profile: profile,
+      owner_profile: safeProfile,
       consent_timestamps: consentLogs || [],
       assigned_qr_stands: stands,
       feedback_records: logs,
@@ -4162,7 +4204,9 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
             </span>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white">Shop Owner Dashboard</h1>
             <p className={`text-xs ${THEME.muted}`}>
-              {profile.full_name ? <strong className="text-white">{profile.full_name} • </strong> : ''}
+              {profile.full_name && !profile.full_name.includes('@') ? (
+                <strong className="text-white">{profile.full_name} • </strong>
+              ) : null}
               {profile.email || maskOwnerEmail(session.user.email)} • {stands.length} Assigned QR/NFC Stand(s)
             </p>
           </div>
