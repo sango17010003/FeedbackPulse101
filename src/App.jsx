@@ -4,7 +4,7 @@ import {
   Plus, Layers, CreditCard, Banknote, Smartphone, Clock,
   Lock, ExternalLink, Copy, Check, X, Building2, Sparkles, Edit3, Trash2,
   Download, UserCheck, ShieldAlert, RotateCcw, Instagram, MessageCircle, Youtube,
-  User, BarChart3, RefreshCw, Globe, IndianRupee, Tag, Gift, HelpCircle
+  User, BarChart3, RefreshCw, Globe, IndianRupee, Tag, Gift, HelpCircle, MessageSquareText
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
 
@@ -3719,7 +3719,7 @@ function SuperAdminDashboard({ session }) {
   );
 }
 
-/* ==================== 5. SHOP OWNER DASHBOARD (3 STRUCTURED SECTIONS + QUESTION PICKER) ==================== */
+/* ==================== 5. SHOP OWNER DASHBOARD (3 STRUCTURED SECTIONS + COLLAPSIBLE FEEDBACK + QUESTION PICKER) ==================== */
 function ShopOwnerDashboard({ session, profile, onGoHome }) {
   const [stands, setStands] = useState([]);
   const [logs, setLogs] = useState([]);
@@ -3727,6 +3727,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
   const [copiedId, setCopiedId] = useState('');
 
   const [chartType, setChartType] = useState('PIE');
+  const [showFeedbackInbox, setShowFeedbackInbox] = useState(false);
   const [analyticsStandId, setAnalyticsStandId] = useState('ALL');
   const [receive15dReports, setReceive15dReports] = useState(profile?.receive_15d_reports !== false);
 
@@ -4168,6 +4169,26 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
         <a href="#section-stands" className={`px-3.5 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 ${THEME.card}`}>
           <CreditCard className="w-3.5 h-3.5 text-amber-300" /> 3. Payment Plans &amp; QR Stands
         </a>
+        <button
+          type="button"
+          onClick={() => {
+            setShowFeedbackInbox((prev) => {
+              const next = !prev;
+              if (next) {
+                setTimeout(() => {
+                  document.getElementById('section-feedback')?.scrollIntoView({ behavior: 'smooth' });
+                }, 60);
+              }
+              return next;
+            });
+          }}
+          className={`px-3.5 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 transition ${
+            showFeedbackInbox ? THEME.primaryBtn : THEME.card
+          }`}
+        >
+          <MessageSquareText className={`w-3.5 h-3.5 ${showFeedbackInbox ? 'text-stone-950' : 'text-amber-300'}`} />
+          4. Customer Feedback ({logs.length})
+        </button>
       </div>
 
       {expiringSoonStands.length > 0 && (
@@ -4243,7 +4264,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
         </div>
       </section>
 
-      {/* ==================== SECTION 2: REVIEW ANALYSIS & FEEDBACK INBOX ==================== */}
+      {/* ==================== SECTION 2: REVIEW ANALYSIS & COLLAPSIBLE FEEDBACK INBOX ==================== */}
       <section id="section-analytics" className="space-y-4">
         <div className={`p-6 space-y-5 ${THEME.card}`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -4374,34 +4395,56 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
           </div>
         </div>
 
-        {/* Private Feedback Ledger */}
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-bold text-base text-white drop-shadow">Customer Feedback Inbox ({logs.length})</h3>
-            <span className="text-[11px] text-stone-200 font-medium">Auto-retention policy: non-essential feedback auto-purges after 365 days</span>
+        {/* Collapsible Customer Feedback Inbox (Hidden by default to keep stands visible) */}
+        <div id="section-feedback" className={`p-4 sm:p-5 space-y-3 ${THEME.card}`}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <span className={`inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${THEME.badgePill}`}>
+                <MessageSquareText className="w-3 h-3" /> 4. Customer Feedback Inbox ({logs.length})
+              </span>
+              <p className="text-[11px] text-stone-300 mt-1">
+                Auto-retention policy: non-essential feedback auto-purges after 365 days
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowFeedbackInbox((prev) => !prev)}
+              className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                showFeedbackInbox
+                  ? 'border border-white/25 bg-stone-900 hover:bg-stone-800 text-white'
+                  : THEME.primaryBtn
+              }`}
+            >
+              <MessageSquareText className="w-3.5 h-3.5" />
+              {showFeedbackInbox ? 'Hide Customer Feedback' : `View All Customer Feedback (${logs.length})`}
+            </button>
           </div>
-          <div className={`divide-y divide-white/15 ${THEME.card}`}>
-            {logs.length === 0 && <p className={`p-6 text-xs ${THEME.muted}`}>No guest ratings recorded yet.</p>}
-            {logs.map((l) => (
-              <div key={l.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
-                      l.rating_score >= 8
-                        ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40'
-                        : 'bg-rose-500/25 text-rose-200 border border-rose-400/40'
-                    }`}>
-                      Score: {l.rating_score}/15
-                    </span>
-                    <span className={`text-xs ${THEME.muted}`}>{new Date(l.created_at).toLocaleString('en-IN')}</span>
+
+          {showFeedbackInbox && (
+            <div className="divide-y divide-white/15 border-t border-white/15 pt-2">
+              {logs.length === 0 && <p className={`py-4 text-xs ${THEME.muted}`}>No guest ratings recorded yet.</p>}
+              {logs.map((l) => (
+                <div key={l.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
+                        l.rating_score >= 8
+                          ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40'
+                          : 'bg-rose-500/25 text-rose-200 border border-rose-400/40'
+                      }`}>
+                        Score: {l.rating_score}/15
+                      </span>
+                      <span className={`text-xs ${THEME.muted}`}>{new Date(l.created_at).toLocaleString('en-IN')}</span>
+                    </div>
+                    <p className="text-sm mt-1 text-white">{l.feedback_text || 'Rated without written note'}</p>
+                    {l.customer_contact && <p className={`text-xs font-bold mt-0.5 ${THEME.accentText}`}>Guest Contact: {l.customer_contact}</p>}
                   </div>
-                  <p className="text-sm mt-1 text-white">{l.feedback_text || 'Rated without written note'}</p>
-                  {l.customer_contact && <p className={`text-xs font-bold mt-0.5 ${THEME.accentText}`}>Guest Contact: {l.customer_contact}</p>}
+                  <span className={`text-xs font-bold ${THEME.muted}`}>{l.routed_to_google ? 'Routed to Google' : 'Private Resolution'}</span>
                 </div>
-                <span className={`text-xs font-bold ${THEME.muted}`}>{l.routed_to_google ? 'Routed to Google' : 'Private Resolution'}</span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 
