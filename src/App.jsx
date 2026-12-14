@@ -16,7 +16,7 @@ const RESTAURANT_BG_URL =
 
 const PLANS_CATALOG_STORAGE_KEY = 'fp101_custom_plans_catalog_v1';
 
-// Curated Survey Question Library across Business Categories (Owners pick any 3 or add custom)
+// Curated Survey Question Library across Business Categories (Owners pick any 3 or add up to 2 custom)
 const QUESTION_LIBRARY = [
   // General & Hospitality
   { id: 'quality', category: 'General', en: 'Quality of Product / Service', hi: 'प्रोडक्ट / सर्विस की क्वालिटी', hinglish: 'Product / Service ki Quality', phraseEn: 'the quality here', phraseHi: 'यहाँ की क्वालिटी', phraseHinglish: 'yahan ki quality' },
@@ -573,7 +573,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="flex-1 relative z-10">
+      <main className="flex-1">
         {route === 'home' && <HomePage onOpenSerial={(s) => navigate('rate', s)} />}
         {route === 'rate' && <GuestRatingPage slug={standParam} />}
         {route === 'dashboard' && <DashboardRouter session={session} onOpenLegal={setLegalModal} onGoHome={() => navigate('home')} />}
@@ -1099,6 +1099,7 @@ function GuestRatingPage({ slug }) {
     if (lowScore) {
       setCaptchaToken('');
       setLowScorePage(true);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
       await copyReviewToClipboard(reviewText);
       const safeTarget = normalizeSafeReviewUrl(stand.google_review_url);
@@ -3719,7 +3720,7 @@ function SuperAdminDashboard({ session }) {
   );
 }
 
-/* ==================== 5. SHOP OWNER DASHBOARD (3 STRUCTURED SECTIONS + COLLAPSIBLE FEEDBACK + QUESTION PICKER) ==================== */
+/* ==================== 5. SHOP OWNER DASHBOARD (3 STRUCTURED SECTIONS + COLLAPSIBLE FEEDBACK + 2-CUSTOM QUESTION PICKER) ==================== */
 function ShopOwnerDashboard({ session, profile, onGoHome }) {
   const [stands, setStands] = useState([]);
   const [logs, setLogs] = useState([]);
@@ -3738,10 +3739,11 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
   const [selectedPayMethod, setSelectedPayMethod] = useState('CASH');
   const [payNotice, setPayNotice] = useState('');
 
-  // Survey Questions & Keywords Modal State
+  // Survey Questions & Keywords Modal State (Supports up to 2 custom questions + presets = 3 total)
   const [questionModalStand, setQuestionModalStand] = useState(null);
   const [selectedQuestionIds, setSelectedQuestionIds] = useState(['quality', 'staff', 'cleanliness']);
-  const [customQuestionInput, setCustomQuestionInput] = useState('');
+  const [customQuestion1, setCustomQuestion1] = useState('');
+  const [customQuestion2, setCustomQuestion2] = useState('');
   const [reviewKeywordsInput, setReviewKeywordsInput] = useState('');
   const [questionCategoryFilter, setQuestionCategoryFilter] = useState('ALL');
   const [questionSaveError, setQuestionSaveError] = useState('');
@@ -3823,11 +3825,12 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
     const matchedIds = normalized
       .filter((q) => QUESTION_LIBRARY.some((lib) => lib.id === q.id))
       .map((q) => q.id);
-    const customItem = normalized.find((q) => !QUESTION_LIBRARY.some((lib) => lib.id === q.id));
+    const customItems = normalized.filter((q) => !QUESTION_LIBRARY.some((lib) => lib.id === q.id));
 
     setQuestionModalStand(s);
     setSelectedQuestionIds(matchedIds.length > 0 ? matchedIds.slice(0, 3) : ['quality', 'staff', 'cleanliness']);
-    setCustomQuestionInput(customItem ? customItem.en : '');
+    setCustomQuestion1(customItems[0] ? customItems[0].en : '');
+    setCustomQuestion2(customItems[1] ? customItems[1].en : '');
     setReviewKeywordsInput(s.review_keywords || '');
     setQuestionCategoryFilter('ALL');
     setQuestionSaveError('');
@@ -3839,9 +3842,14 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
       if (prev.includes(qId)) {
         return prev.filter((id) => id !== qId);
       }
-      const maxSlots = customQuestionInput.trim() ? 2 : 3;
+      const customCount = (customQuestion1.trim() ? 1 : 0) + (customQuestion2.trim() ? 1 : 0);
+      const maxSlots = Math.max(0, 3 - customCount);
       if (prev.length >= maxSlots) {
-        setQuestionSaveError(`You can select up to ${maxSlots} preset questions${customQuestionInput.trim() ? ' when using 1 custom question' : ''}. Uncheck one first.`);
+        setQuestionSaveError(
+          maxSlots === 0
+            ? 'You already entered 3 questions. Clear a custom question first to pick a preset.'
+            : `You can select up to ${maxSlots} preset question(s) while using ${customCount} custom question(s). Uncheck one first.`
+        );
         return prev;
       }
       return [...prev, qId];
@@ -3856,22 +3864,37 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
       .map((id) => QUESTION_LIBRARY.find((q) => q.id === id))
       .filter(Boolean);
 
-    const cleanCustom = customQuestionInput.trim().replace(/[<>{}]/g, '').slice(0, 90);
-    if (cleanCustom) {
+    const cleanCustom1 = customQuestion1.trim().replace(/[<>{}]/g, '').slice(0, 90);
+    const cleanCustom2 = customQuestion2.trim().replace(/[<>{}]/g, '').slice(0, 90);
+
+    if (cleanCustom1) {
       chosenObjects.push({
-        id: 'custom_owner',
+        id: 'custom_owner_1',
         category: 'Custom',
-        en: cleanCustom,
-        hi: cleanCustom,
-        hinglish: cleanCustom,
-        phraseEn: cleanCustom.toLowerCase(),
-        phraseHi: cleanCustom,
-        phraseHinglish: cleanCustom,
+        en: cleanCustom1,
+        hi: cleanCustom1,
+        hinglish: cleanCustom1,
+        phraseEn: cleanCustom1.toLowerCase(),
+        phraseHi: cleanCustom1,
+        phraseHinglish: cleanCustom1,
+      });
+    }
+
+    if (cleanCustom2) {
+      chosenObjects.push({
+        id: 'custom_owner_2',
+        category: 'Custom',
+        en: cleanCustom2,
+        hi: cleanCustom2,
+        hinglish: cleanCustom2,
+        phraseEn: cleanCustom2.toLowerCase(),
+        phraseHi: cleanCustom2,
+        phraseHinglish: cleanCustom2,
       });
     }
 
     if (chosenObjects.length !== 3) {
-      setQuestionSaveError(`Please select exactly 3 questions total (currently ${chosenObjects.length} selected).`);
+      setQuestionSaveError(`Please select or enter exactly 3 questions total (currently ${chosenObjects.length} selected).`);
       return;
     }
 
@@ -4617,7 +4640,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
         )}
       </section>
 
-      {/* MODAL: Customize 3 Survey Questions & Review Keywords */}
+      {/* MODAL: Customize 3 Survey Questions (Up to 2 Custom + Presets) & Review Keywords */}
       {questionModalStand && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-[100] overscroll-contain">
           <form onSubmit={saveStandQuestionsAndKeywords} className={`max-w-xl w-full max-h-[88vh] flex flex-col overflow-hidden ${THEME.card}`}>
@@ -4625,7 +4648,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
               <div>
                 <h3 className="font-extrabold text-base text-white">Choose 3 Survey Questions &amp; Keywords — {questionModalStand.stand_slug}</h3>
                 <p className="text-[11px] text-stone-300 mt-0.5">
-                  Pick any 3 questions for your business. Suggested guest reviews will naturally highlight these topics and keywords.
+                  Pick up to 3 preset questions or add up to 2 custom questions (3 total). Guest reviews will naturally highlight these topics and keywords.
                 </p>
               </div>
               <button type="button" onClick={() => setQuestionModalStand(null)} className="p-1 rounded-lg hover:bg-white/15">
@@ -4662,7 +4685,8 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-extrabold text-amber-300">
-                    Select Preset Questions ({selectedQuestionIds.length + (customQuestionInput.trim() ? 1 : 0)} / 3 Selected)
+                    Select Preset Questions (
+                    {selectedQuestionIds.length + (customQuestion1.trim() ? 1 : 0) + (customQuestion2.trim() ? 1 : 0)} / 3 Total Selected)
                   </span>
                 </div>
 
@@ -4695,23 +4719,41 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
                 </div>
               </div>
 
-              {/* Optional 1 Custom Question Slot */}
-              <div className={`p-3.5 space-y-1.5 ${THEME.subCard}`}>
+              {/* Optional 2 Custom Question Slots */}
+              <div className={`p-3.5 space-y-2.5 ${THEME.subCard}`}>
                 <label className="block font-bold text-amber-300">
-                  Optional: Type Your Own Custom Question (Replaces 1 preset slot)
+                  Optional: Add Up to 2 Custom Questions (Each custom question replaces 1 preset slot)
                 </label>
                 <input
                   type="text"
                   maxLength={90}
-                  value={customQuestionInput}
+                  value={customQuestion1}
                   onChange={(e) => {
                     const val = e.target.value;
-                    setCustomQuestionInput(val);
-                    if (val.trim() && selectedQuestionIds.length > 2) {
-                      setSelectedQuestionIds((prev) => prev.slice(0, 2));
+                    setCustomQuestion1(val);
+                    const nextCustomCount = (val.trim() ? 1 : 0) + (customQuestion2.trim() ? 1 : 0);
+                    const allowedPresets = Math.max(0, 3 - nextCustomCount);
+                    if (selectedQuestionIds.length > allowedPresets) {
+                      setSelectedQuestionIds((prev) => prev.slice(0, allowedPresets));
                     }
                   }}
-                  placeholder="e.g. Cold Coffee & Sandwich Taste (leave blank to use 3 presets)"
+                  placeholder="Custom Question 1 (e.g. Cold Coffee & Sandwich Taste)"
+                  className={THEME.input}
+                />
+                <input
+                  type="text"
+                  maxLength={90}
+                  value={customQuestion2}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCustomQuestion2(val);
+                    const nextCustomCount = (customQuestion1.trim() ? 1 : 0) + (val.trim() ? 1 : 0);
+                    const allowedPresets = Math.max(0, 3 - nextCustomCount);
+                    if (selectedQuestionIds.length > allowedPresets) {
+                      setSelectedQuestionIds((prev) => prev.slice(0, allowedPresets));
+                    }
+                  }}
+                  placeholder="Custom Question 2 (e.g. Sweets Freshness & Packaging)"
                   className={THEME.input}
                 />
               </div>
