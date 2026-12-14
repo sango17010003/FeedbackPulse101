@@ -573,7 +573,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="flex-1">
+      <main className="flex-1 relative z-10">
         {route === 'home' && <HomePage onOpenSerial={(s) => navigate('rate', s)} />}
         {route === 'rate' && <GuestRatingPage slug={standParam} />}
         {route === 'dashboard' && <DashboardRouter session={session} onOpenLegal={setLegalModal} onGoHome={() => navigate('home')} />}
@@ -1099,7 +1099,6 @@ function GuestRatingPage({ slug }) {
     if (lowScore) {
       setCaptchaToken('');
       setLowScorePage(true);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
       await copyReviewToClipboard(reviewText);
       const safeTarget = normalizeSafeReviewUrl(stand.google_review_url);
@@ -3739,27 +3738,96 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
   const [selectedPayMethod, setSelectedPayMethod] = useState('CASH');
   const [payNotice, setPayNotice] = useState('');
 
-  // Survey Questions & Keywords Modal State (Supports up to 2 custom questions + presets = 3 total)
+  // Survey Questions & Keywords Modal State
   const [questionModalStand, setQuestionModalStand] = useState(null);
   const [selectedQuestionIds, setSelectedQuestionIds] = useState(['quality', 'staff', 'cleanliness']);
-  const [customQuestion1, setCustomQuestion1] = useState('');
-  const [customQuestion2, setCustomQuestion2] = useState('');
+  const [customQuestionInput, setCustomQuestionInput] = useState('');
   const [reviewKeywordsInput, setReviewKeywordsInput] = useState('');
   const [questionCategoryFilter, setQuestionCategoryFilter] = useState('ALL');
   const [questionSaveError, setQuestionSaveError] = useState('');
   const [questionSaveBusy, setQuestionSaveBusy] = useState(false);
+
+  const [socialModalStand, setSocialModalStand] = useState(null);
+  const [ownerIgHandle, setOwnerIgHandle] = useState('');
+  const [ownerWaNumber, setOwnerWaNumber] = useState('');
+  const [ownerYtHandle, setOwnerYtHandle] = useState('');
+  const [socialSaveError, setSocialSaveError] = useState('');
+
+  const [cancelStand, setCancelStand] = useState(null);
+  const [cancelOtpSent, setCancelOtpSent] = useState(false);
+  const [cancelOtpCode, setCancelOtpCode] = useState('');
+  const [cancelError, setCancelError] = useState('');
+  const [cancelBusy, setCancelBusy] = useState(false);
+
+  const [deleteAllModal, setDeleteAllModal] = useState(false);
+  const [delOtpSent, setDelOtpSent] = useState(false);
+  const [delOtpCode, setDelOtpCode] = useState('');
+  const [delError, setDelError] = useState('');
+  const [delBusy, setDelBusy] = useState(false);
+
+  const maskOwnerEmail = (raw) => {
+    const [user, domain] = (raw || '').split('@');
+    if (!domain) return raw;
+    return `${user.slice(0, 2)}***@${domain}`;
+  };
+
+  // Relies directly on PostgreSQL RLS (owner_email_hash blind index) and selects only safe non-encrypted columns
+  const loadOwnerData = async () => {
+    const remotePlans = await fetchGlobalPlansCatalog();
+    setPlansCatalog(remotePlans);
+
+    const { data: sData } = await supabase
+      .from('qr_stands')
+      .select('id, stand_slug, business_name, location_label, bundle_name, google_review_url, instagram_url, whatsapp_url, youtube_url, plan_type, plan_amount, payment_method, payment_status, is_active, subscription_expires_at, survey_questions, review_keywords, created_at')
+      .order('created_at', { ascending: false });
+
+    const ownerStands = sData || [];
+    setStands(ownerStands);
+
+    if (ownerStands.length > 0) {
+      const standIds = ownerStands.map((s) => s.id);
+      const { data: lData } = await supabase
+        .from('feedback_logs')
+        .select('id, stand_id, rating_score, feedback_text, customer_contact, routed_to_google, created_at')
+        .in('stand_id', standIds)
+        .order('created_at', { ascending: false })
+        .limit(100);
+      setLogs(lData || []);
+    } else {
+      setLogs([]);
+    }
+  };
+
+  useEffect(() => { loadOwnerData(); }, [session]);
+
+  useEffect(() => {
+    const hasOpenModal = Boolean(payStand || questionModalStand || socialModalStand || cancelStand || deleteAllModal);
+    document.body.style.overflow = hasOpenModal ? 'hidden' : '';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [payStand, questionModalStand, socialModalStand, cancelStand, deleteAllModal]);
+
+  const toggle15dEmailPreference = async () => {
+    const nextVal = !receive15dReports;
+    setReceive15dReports(nextVal);
+    await supabase
+      .from('owner_profiles')
+      .update({ receive_15d_reports: nextVal })
+      .eq('id', session.user.id);
+    setPayNotice(nextVal ? '15-Day Automated Survey Report Emails enabled.' : '15-Day Automated Survey Report Emails paused.');
+  };
 
   const openQuestionsModal = (s) => {
     const normalized = normalizeStandQuestions(s.survey_questions);
     const matchedIds = normalized
       .filter((q) => QUESTION_LIBRARY.some((lib) => lib.id === q.id))
       .map((q) => q.id);
-    const customItems = normalized.filter((q) => !QUESTION_LIBRARY.some((lib) => lib.id === q.id));
+    const customItem = normalized.find((q) => !QUESTION_LIBRARY.some((lib) => lib.id === q.id));
 
     setQuestionModalStand(s);
     setSelectedQuestionIds(matchedIds.length > 0 ? matchedIds.slice(0, 3) : ['quality', 'staff', 'cleanliness']);
-    setCustomQuestion1(customItems[0] ? customItems[0].en : '');
-    setCustomQuestion2(customItems[1] ? customItems[1].en : '');
+    setCustomQuestionInput(customItem ? customItem.en : '');
     setReviewKeywordsInput(s.review_keywords || '');
     setQuestionCategoryFilter('ALL');
     setQuestionSaveError('');
@@ -3771,14 +3839,9 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
       if (prev.includes(qId)) {
         return prev.filter((id) => id !== qId);
       }
-      const customCount = (customQuestion1.trim() ? 1 : 0) + (customQuestion2.trim() ? 1 : 0);
-      const maxSlots = Math.max(0, 3 - customCount);
+      const maxSlots = customQuestionInput.trim() ? 2 : 3;
       if (prev.length >= maxSlots) {
-        setQuestionSaveError(
-          maxSlots === 0
-            ? 'You already entered 3 questions. Clear a custom question first to pick a preset.'
-            : `You can select up to ${maxSlots} preset question(s) while using ${customCount} custom question(s). Uncheck one first.`
-        );
+        setQuestionSaveError(`You can select up to ${maxSlots} preset questions${customQuestionInput.trim() ? ' when using 1 custom question' : ''}. Uncheck one first.`);
         return prev;
       }
       return [...prev, qId];
@@ -3793,37 +3856,22 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
       .map((id) => QUESTION_LIBRARY.find((q) => q.id === id))
       .filter(Boolean);
 
-    const cleanCustom1 = customQuestion1.trim().replace(/[<>{}]/g, '').slice(0, 90);
-    const cleanCustom2 = customQuestion2.trim().replace(/[<>{}]/g, '').slice(0, 90);
-
-    if (cleanCustom1) {
+    const cleanCustom = customQuestionInput.trim().replace(/[<>{}]/g, '').slice(0, 90);
+    if (cleanCustom) {
       chosenObjects.push({
-        id: 'custom_owner_1',
+        id: 'custom_owner',
         category: 'Custom',
-        en: cleanCustom1,
-        hi: cleanCustom1,
-        hinglish: cleanCustom1,
-        phraseEn: cleanCustom1.toLowerCase(),
-        phraseHi: cleanCustom1,
-        phraseHinglish: cleanCustom1,
-      });
-    }
-
-    if (cleanCustom2) {
-      chosenObjects.push({
-        id: 'custom_owner_2',
-        category: 'Custom',
-        en: cleanCustom2,
-        hi: cleanCustom2,
-        hinglish: cleanCustom2,
-        phraseEn: cleanCustom2.toLowerCase(),
-        phraseHi: cleanCustom2,
-        phraseHinglish: cleanCustom2,
+        en: cleanCustom,
+        hi: cleanCustom,
+        hinglish: cleanCustom,
+        phraseEn: cleanCustom.toLowerCase(),
+        phraseHi: cleanCustom,
+        phraseHinglish: cleanCustom,
       });
     }
 
     if (chosenObjects.length !== 3) {
-      setQuestionSaveError(`Please select or enter exactly 3 questions total (currently ${chosenObjects.length} selected).`);
+      setQuestionSaveError(`Please select exactly 3 questions total (currently ${chosenObjects.length} selected).`);
       return;
     }
 
@@ -3856,8 +3904,8 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
       loadOwnerData();
     }
   };
-  
- const openSocialLinksModal = (s) => {
+
+  const openSocialLinksModal = (s) => {
     setSocialModalStand(s);
     setOwnerIgHandle(extractSocialHandle(s.instagram_url, 'instagram'));
     setOwnerWaNumber(extractSocialHandle(s.whatsapp_url, 'whatsapp'));
@@ -4569,7 +4617,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
         )}
       </section>
 
-{/* MODAL: Customize 3 Survey Questions (Up to 2 Custom + Presets) & Review Keywords */}
+      {/* MODAL: Customize 3 Survey Questions & Review Keywords */}
       {questionModalStand && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-[100] overscroll-contain">
           <form onSubmit={saveStandQuestionsAndKeywords} className={`max-w-xl w-full max-h-[88vh] flex flex-col overflow-hidden ${THEME.card}`}>
@@ -4577,7 +4625,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
               <div>
                 <h3 className="font-extrabold text-base text-white">Choose 3 Survey Questions &amp; Keywords — {questionModalStand.stand_slug}</h3>
                 <p className="text-[11px] text-stone-300 mt-0.5">
-                  Pick up to 3 preset questions or add up to 2 custom questions (3 total). Guest reviews will naturally highlight these topics and keywords.
+                  Pick any 3 questions for your business. Suggested guest reviews will naturally highlight these topics and keywords.
                 </p>
               </div>
               <button type="button" onClick={() => setQuestionModalStand(null)} className="p-1 rounded-lg hover:bg-white/15">
@@ -4614,8 +4662,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-extrabold text-amber-300">
-                    Select Preset Questions (
-                    {selectedQuestionIds.length + (customQuestion1.trim() ? 1 : 0) + (customQuestion2.trim() ? 1 : 0)} / 3 Total Selected)
+                    Select Preset Questions ({selectedQuestionIds.length + (customQuestionInput.trim() ? 1 : 0)} / 3 Selected)
                   </span>
                 </div>
 
@@ -4648,41 +4695,23 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
                 </div>
               </div>
 
-              {/* Optional 2 Custom Question Slots */}
-              <div className={`p-3.5 space-y-2.5 ${THEME.subCard}`}>
+              {/* Optional 1 Custom Question Slot */}
+              <div className={`p-3.5 space-y-1.5 ${THEME.subCard}`}>
                 <label className="block font-bold text-amber-300">
-                  Optional: Add Up to 2 Custom Questions (Each custom question replaces 1 preset slot)
+                  Optional: Type Your Own Custom Question (Replaces 1 preset slot)
                 </label>
                 <input
                   type="text"
                   maxLength={90}
-                  value={customQuestion1}
+                  value={customQuestionInput}
                   onChange={(e) => {
                     const val = e.target.value;
-                    setCustomQuestion1(val);
-                    const nextCustomCount = (val.trim() ? 1 : 0) + (customQuestion2.trim() ? 1 : 0);
-                    const allowedPresets = Math.max(0, 3 - nextCustomCount);
-                    if (selectedQuestionIds.length > allowedPresets) {
-                      setSelectedQuestionIds((prev) => prev.slice(0, allowedPresets));
+                    setCustomQuestionInput(val);
+                    if (val.trim() && selectedQuestionIds.length > 2) {
+                      setSelectedQuestionIds((prev) => prev.slice(0, 2));
                     }
                   }}
-                  placeholder="Custom Question 1 (e.g. Cold Coffee & Sandwich Taste)"
-                  className={THEME.input}
-                />
-                <input
-                  type="text"
-                  maxLength={90}
-                  value={customQuestion2}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setCustomQuestion2(val);
-                    const nextCustomCount = (customQuestion1.trim() ? 1 : 0) + (val.trim() ? 1 : 0);
-                    const allowedPresets = Math.max(0, 3 - nextCustomCount);
-                    if (selectedQuestionIds.length > allowedPresets) {
-                      setSelectedQuestionIds((prev) => prev.slice(0, allowedPresets));
-                    }
-                  }}
-                  placeholder="Custom Question 2 (e.g. Sweets Freshness & Packaging)"
+                  placeholder="e.g. Cold Coffee & Sandwich Taste (leave blank to use 3 presets)"
                   className={THEME.input}
                 />
               </div>
