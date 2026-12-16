@@ -366,7 +366,14 @@ function sanitizeSocialUrl(rawUrl, platform) {
   } catch {}
   return '';
 }
-
+const ALLOWED_GOOGLE_REVIEW_HOSTS = new Set([
+  'search.google.com',
+  'www.google.com',
+  'google.com',
+  'maps.google.com',
+  'g.page',
+  'maps.app.goo.gl',
+]);
 function normalizeSafeReviewUrl(rawInput) {
   const val = (rawInput || '').trim();
   if (!val) return '';
@@ -374,6 +381,7 @@ function normalizeSafeReviewUrl(rawInput) {
     try {
       const parsed = new URL(val);
       if (parsed.protocol !== 'https:') return '';
+      if (!ALLOWED_GOOGLE_REVIEW_HOSTS.has(parsed.hostname.toLowerCase())) return '';
       return parsed.href;
     } catch {
       return '';
@@ -382,7 +390,6 @@ function normalizeSafeReviewUrl(rawInput) {
   const cleanPlaceId = val.replace(/[^A-Za-z0-9_\-]/g, '');
   return cleanPlaceId ? `https://search.google.com/local/writereview?placeid=${cleanPlaceId}` : '';
 }
-
 const THEME = {
   card: 'rounded-3xl border border-white/25 bg-stone-950/90 backdrop-blur-2xl shadow-[0_25px_70px_rgba(0,0,0,0.88)] text-white',
   subCard: 'rounded-2xl border border-white/15 bg-stone-900/95 text-white',
@@ -396,10 +403,17 @@ const THEME = {
   badgePill: 'bg-amber-400/25 border border-amber-300/40 text-amber-200',
 };
 
-/* ==================== CLOUDFLARE TURNSTILE WIDGET ==================== */
+/* ==================== CLOUDFLARE TURNSTILE WIDGET (STABLE REF-BASED CALLBACKS) ==================== */
 function TurnstileWidget({ onVerify, onExpire }) {
   const containerRef = useRef(null);
   const widgetIdRef = useRef(null);
+  const onVerifyRef = useRef(onVerify);
+  const onExpireRef = useRef(onExpire);
+
+  useEffect(() => {
+    onVerifyRef.current = onVerify;
+    onExpireRef.current = onExpire;
+  }, [onVerify, onExpire]);
 
   useEffect(() => {
     if (!TURNSTILE_SITE_KEY || !containerRef.current) return;
@@ -413,12 +427,12 @@ function TurnstileWidget({ onVerify, onExpire }) {
       widgetIdRef.current = window.turnstile.render(containerRef.current, {
         sitekey: TURNSTILE_SITE_KEY,
         theme: 'dark',
-        callback: (token) => onVerify?.(token),
+        callback: (token) => onVerifyRef.current?.(token),
         'expired-callback': () => {
-          onVerify?.('');
-          onExpire?.();
+          onVerifyRef.current?.('');
+          onExpireRef.current?.();
         },
-        'error-callback': () => onVerify?.(''),
+        'error-callback': () => onVerifyRef.current?.(''),
       });
     };
 
@@ -440,7 +454,7 @@ function TurnstileWidget({ onVerify, onExpire }) {
         try { window.turnstile.remove(widgetIdRef.current); } catch (_) {}
       }
     };
-  }, [onVerify, onExpire]);
+  }, []);
 
   if (!TURNSTILE_SITE_KEY) return null;
   return <div ref={containerRef} className="flex justify-center my-2" />;
@@ -1054,6 +1068,10 @@ function GuestRatingPage({ slug }) {
       }
     }
 
+    if (TURNSTILE_SITE_KEY) {
+      return { error: { message: 'Server security verification endpoint unavailable.' } };
+    }
+
     return supabase.from('feedback_logs').insert(rowPayload);
   };
 
@@ -1659,6 +1677,7 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
     if (error) {
       setVerifyStage('idle');
       setOtpDigits(Array(8).fill(''));
+      setCaptchaToken('');
       setAuthError('Invalid or expired 8-digit code. Please check your inbox or request a fresh code below.');
     } else {
       const nowIso = new Date().toISOString();
@@ -1748,7 +1767,6 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
         id: session.user.id,
         email: session.user.email,
         full_name: ownerFullName.trim() || null,
-        is_super_admin: Boolean(profile?.is_super_admin || serverIsAdmin),
         terms_accepted_at: tickTermsAt,
         privacy_accepted_at: tickPrivacyAt,
         age_verified_at: tickAgeAt,
@@ -1980,8 +1998,6 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
                 </div>
               )}
 
-              <TurnstileWidget onVerify={setCaptchaToken} />
-
               <button
                 type="button"
                 disabled={
@@ -2004,11 +2020,18 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
                   ) : (
                     <button
                       type="button"
-                      disabled={Boolean(TURNSTILE_SITE_KEY && !captchaToken)}
-                      onClick={() => sendOtp()}
-                      className={`font-bold hover:underline disabled:opacity-45 ${THEME.accentText}`}
+                      onClick={() => {
+                        setOtpSent(false);
+                        setParentOtpSent(false);
+                        setOtpDigits(Array(8).fill(''));
+                        setParentOtpCode('');
+                        setVerifyStage('idle');
+                        setCaptchaToken('');
+                        setAuthError('');
+                      }}
+                      className={`font-bold hover:underline ${THEME.accentText}`}
                     >
-                      Resend now
+                      Request a fresh code
                     </button>
                   )}
                 </div>
@@ -2428,7 +2451,10 @@ function SuperAdminDashboard({ session }) {
     await supabase.rpc('purge_expired_15d_deletions');
     await syncPlansFromDatabase();
 
-    const { data } = await supabase.from('qr_stands').select('*').order('created_at', { ascending: false });
+    const { data } = await supabase
+      .from('qr_stands')
+      .select('id, owner_id, owner_email, business_name, stand_slug, location_label, bundle_name, google_review_url, instagram_url, whatsapp_url, youtube_url, plan_type, plan_amount, payment_method, payment_status, is_active, subscription_expires_at, survey_questions, review_keywords, created_at')
+      .order('created_at', { ascending: false });
     setStands(data || []);
     const { data: inc } = await supabase.from('security_incidents').select('*').eq('resolved', false).order('detected_at', { ascending: false });
     setIncidents(inc || []);
@@ -2686,7 +2712,7 @@ function SuperAdminDashboard({ session }) {
     const customBundlePlanType = `CUSTOM_${bundleTotalDays}D_Bulk_${selectedForBundle.length}Pc`;
     const nextExpiryIso = new Date(Date.now() + bundleTotalDays * 24 * 60 * 60 * 1000).toISOString();
 
-    await supabase
+    const { error } = await supabase
       .from('qr_stands')
       .update({
         bundle_name: formattedBundleLabel,
@@ -2697,6 +2723,11 @@ function SuperAdminDashboard({ session }) {
         is_active: true,
       })
       .in('id', selectedForBundle);
+
+    if (error) {
+      setMsg(`Bundle error: ${error.message}`);
+      return;
+    }
 
     setSelectedForBundle([]);
     setNewBundleTitle('');
@@ -2710,7 +2741,7 @@ function SuperAdminDashboard({ session }) {
     const nextExpiry = planObj.days > 0
       ? new Date(baseTime + planObj.days * 24 * 60 * 60 * 1000).toISOString()
       : null;
-    await supabase
+    const { error } = await supabase
       .from('qr_stands')
       .update({
         payment_status: 'ACTIVE',
@@ -2720,6 +2751,10 @@ function SuperAdminDashboard({ session }) {
         expiry_reminder_sent_at: null,
       })
       .eq('id', stand.id);
+    if (error) {
+      setMsg(`Approval error: ${error.message}`);
+      return;
+    }
     const paidAmount = stand.plan_amount ?? planObj.price;
     setMsg(`Payment confirmed (₹${paidAmount}) & extended +${planObj.days} days for ${stand.stand_slug}.`);
     if (stand.owner_email && !stand.owner_email.includes('***@')) {
@@ -4111,7 +4146,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
   const submitIndividualPayment = async () => {
     if (!payStand || !selectedPlanObj?.id) return;
 
-    await supabase
+    const { error } = await supabase
       .from('qr_stands')
       .update({
         plan_type: selectedPlanObj.id,
@@ -4120,6 +4155,12 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
         payment_status: selectedPayMethod === 'CASH' ? 'CASH_PENDING_COLLECTION' : 'UPI_PENDING_VERIFY',
       })
       .eq('id', payStand.id);
+
+    if (error) {
+      setPayNotice(`Error recording renewal: ${error.message}`);
+      return;
+    }
+
     setPayNotice(
       selectedPayMethod === 'CASH'
         ? `Cash renewal request (${selectedPlanObj.label} • ${selectedPlanObj.days}d — ₹${selectedPlanObj.price}) recorded for ${payStand.stand_slug}.`
@@ -4157,12 +4198,17 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
       return;
     }
 
-    await supabase
+    const { error: cancelDbErr } = await supabase
       .from('qr_stands')
       .update({ is_active: false, payment_status: 'CANCELLED' })
       .eq('id', cancelStand.id);
 
     setCancelBusy(false);
+    if (cancelDbErr) {
+      setCancelError(cancelDbErr.message || 'Could not cancel subscription.');
+      return;
+    }
+
     setCancelStand(null);
     setCancelOtpSent(false);
     setCancelOtpCode('');
