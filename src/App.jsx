@@ -1,10 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Component, useEffect, useRef, useState } from 'react';
 import {
   ShieldCheck, QrCode, Star, AlertTriangle, CheckCircle2, LogOut,
   Plus, Layers, CreditCard, Banknote, Smartphone, Clock,
   Lock, ExternalLink, Copy, Check, X, Building2, Sparkles, Edit3, Trash2,
   Download, UserCheck, ShieldAlert, RotateCcw, Instagram, MessageCircle, Youtube,
-  User, BarChart3, RefreshCw, Globe, IndianRupee, Tag, Gift, HelpCircle, MessageSquareText
+  User, BarChart3, RefreshCw, Globe, IndianRupee, Tag, Gift, HelpCircle, MessageSquareText,
+  WifiOff
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
 
@@ -16,7 +17,7 @@ const RESTAURANT_BG_URL =
 
 const PLANS_CATALOG_STORAGE_KEY = 'fp101_custom_plans_catalog_v1';
 
-// Curated Survey Question Library across Business Categories (Owners pick any 3 or add up to 2 custom)
+// Curated Survey Question Library across Business Categories (Owners pick any 3 or write up to 3 custom)
 const QUESTION_LIBRARY = [
   // General & Hospitality
   { id: 'quality', category: 'General', en: 'Quality of Product / Service', hi: 'प्रोडक्ट / सर्विस की क्वालिटी', hinglish: 'Product / Service ki Quality', phraseEn: 'the quality here', phraseHi: 'यहाँ की क्वालिटी', phraseHinglish: 'yahan ki quality' },
@@ -198,7 +199,7 @@ async function fetchGlobalPlansCatalog() {
   try {
     const { data, error } = await supabase
       .from('subscription_plans')
-      .select('*')
+      .select('id, name, stand_price, plan_amount, duration_months, base_days, bonus_days, total_days, bundle_price, final_bundle_price, discount_target, discount_type, discount_value, applied_discount, original_total, final_price, extra_free_month, created_at')
       .order('created_at', { ascending: false });
     if (!error && Array.isArray(data)) {
       const mapped = data.map(mapDbPlanRowToPlan).filter(Boolean);
@@ -326,7 +327,7 @@ function buildSocialUrlFromHandle(inputVal, platform) {
   const clean = (inputVal || '').trim();
   if (!clean) return '';
   if (platform === 'instagram') {
-    const handle = extractSocialHandle(clean, 'instagram').replace(/[^A-Za-z0-9_.\-/?=&%#]/g, '');
+    const handle = extractSocialHandle(clean, 'instagram').replace(/[^A-Za-z0-9_.\-]/g, '');
     return handle ? `${SOCIAL_PREFIXES.instagram}${handle}` : '';
   }
   if (platform === 'whatsapp') {
@@ -335,7 +336,7 @@ function buildSocialUrlFromHandle(inputVal, platform) {
     return `${SOCIAL_PREFIXES.whatsapp}${tenDigits}`;
   }
   if (platform === 'youtube') {
-    const channel = extractSocialHandle(clean, 'youtube').replace(/[^A-Za-z0-9_.\-/?=&%#]/g, '');
+    const channel = extractSocialHandle(clean, 'youtube').replace(/[^A-Za-z0-9_.\-]/g, '');
     return channel ? `${SOCIAL_PREFIXES.youtube}${channel}` : '';
   }
   return '';
@@ -366,6 +367,7 @@ function sanitizeSocialUrl(rawUrl, platform) {
   } catch {}
   return '';
 }
+
 const ALLOWED_GOOGLE_REVIEW_HOSTS = new Set([
   'search.google.com',
   'www.google.com',
@@ -374,6 +376,7 @@ const ALLOWED_GOOGLE_REVIEW_HOSTS = new Set([
   'g.page',
   'maps.app.goo.gl',
 ]);
+
 function normalizeSafeReviewUrl(rawInput) {
   const val = (rawInput || '').trim();
   if (!val) return '';
@@ -390,6 +393,7 @@ function normalizeSafeReviewUrl(rawInput) {
   const cleanPlaceId = val.replace(/[^A-Za-z0-9_\-]/g, '');
   return cleanPlaceId ? `https://search.google.com/local/writereview?placeid=${cleanPlaceId}` : '';
 }
+
 const THEME = {
   card: 'rounded-3xl border border-white/25 bg-stone-950/90 backdrop-blur-2xl shadow-[0_25px_70px_rgba(0,0,0,0.88)] text-white',
   subCard: 'rounded-2xl border border-white/15 bg-stone-900/95 text-white',
@@ -403,7 +407,66 @@ const THEME = {
   badgePill: 'bg-amber-400/25 border border-amber-300/40 text-amber-200',
 };
 
-/* ==================== CLOUDFLARE TURNSTILE WIDGET (STABLE REF-BASED CALLBACKS) ==================== */
+/* ==================== FAIL-SAFE ERROR BOUNDARY (PREVENTS WHITE SCREENS) ==================== */
+class AppErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, errorMessage: '' };
+  }
+
+  static getDerivedStateFromError(error) {
+    return {
+      hasError: true,
+      errorMessage: error?.message || 'Unexpected rendering error occurred.',
+    };
+  }
+
+  componentDidCatch(_error, _info) {
+    // Error captured safely in Fail-Safe UI without leaking stack traces to users
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-stone-950 text-white flex items-center justify-center p-4">
+          <div className={`max-w-md w-full p-8 text-center space-y-4 ${THEME.card}`}>
+            <div className="w-14 h-14 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-300 flex items-center justify-center mx-auto">
+              <AlertTriangle className="w-7 h-7" />
+            </div>
+            <h1 className="text-xl font-extrabold text-white">Fail-Safe Mode Active</h1>
+            <p className={`text-xs leading-relaxed ${THEME.muted}`}>
+              A temporary display error occurred. Your account and database records remain safe and untouched.
+            </p>
+            {import.meta.env.DEV && this.state.errorMessage && (
+              <div className="p-3 rounded-xl bg-stone-900 border border-white/10 text-[11px] font-mono text-stone-300 break-words">
+                {this.state.errorMessage}
+              </div>
+            )}
+            <div className="flex gap-2 justify-center pt-2">
+              <button
+                type="button"
+                onClick={() => this.setState({ hasError: false, errorMessage: '' })}
+                className="px-4 py-2.5 rounded-xl border border-white/25 bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold"
+              >
+                Retry View
+              </button>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className={`px-4 py-2.5 rounded-xl text-xs ${THEME.primaryBtn}`}
+              >
+                Reload Page
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+/* ==================== CLOUDFLARE TURNSTILE WIDGET (REF-STABILIZED) ==================== */
 function TurnstileWidget({ onVerify, onExpire }) {
   const containerRef = useRef(null);
   const widgetIdRef = useRef(null);
@@ -466,6 +529,7 @@ export default function App() {
   const [standParam, setStandParam] = useState('');
   const [session, setSession] = useState(null);
   const [legalModal, setLegalModal] = useState(null);
+  const [isOffline, setIsOffline] = useState(() => (typeof navigator !== 'undefined' ? !navigator.onLine : false));
 
   const [trackerChoice, setTrackerChoice] = useState(() => {
     try { return localStorage.getItem('fp101_tracker_consent') || ''; } catch { return ''; }
@@ -476,6 +540,17 @@ export default function App() {
     setTrackerChoice(record);
     try { localStorage.setItem('fp101_tracker_consent', record); } catch {}
   };
+
+  useEffect(() => {
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   useEffect(() => {
     const syncRoute = () => {
@@ -492,7 +567,7 @@ export default function App() {
     syncRoute();
     window.addEventListener('popstate', syncRoute);
 
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    supabase.auth.getSession().then(({ data }) => setSession(data.session)).catch(() => {});
     const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
       setSession(newSession);
     });
@@ -527,178 +602,187 @@ export default function App() {
   };
 
   return (
-    <div
-      style={{
-        fontFamily: "'Plus Jakarta Sans', sans-serif",
-        backgroundImage: `url('${RESTAURANT_BG_URL}')`,
-      }}
-      className="min-h-screen flex flex-col bg-stone-950 text-white bg-cover bg-center bg-fixed relative selection:bg-amber-400 selection:text-stone-950"
-    >
-      <div className="fixed inset-0 bg-gradient-to-b from-stone-950/[0.80] via-stone-950/[0.72] to-black/[0.86] backdrop-blur-[4px] pointer-events-none z-0" />
+    <AppErrorBoundary>
+      <div
+        style={{
+          fontFamily: "'Plus Jakarta Sans', sans-serif",
+          backgroundImage: `url('${RESTAURANT_BG_URL}')`,
+        }}
+        className="min-h-screen flex flex-col bg-stone-950 text-white bg-cover bg-center bg-fixed relative selection:bg-amber-400 selection:text-stone-950"
+      >
+        <div className="fixed inset-0 bg-gradient-to-b from-stone-950/[0.80] via-stone-950/[0.72] to-black/[0.86] backdrop-blur-[4px] pointer-events-none z-0" />
 
-      <header className="sticky top-0 z-40 border-b border-white/15 bg-stone-950/[0.88] backdrop-blur-2xl text-white">
-        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => navigate('home')}
-            title="Go to FeedbackPulse101 Home"
-            className="flex items-center gap-2.5 text-left group cursor-pointer focus:outline-none"
-          >
-            <div className="w-9 h-9 rounded-xl bg-amber-400 group-hover:bg-amber-300 text-stone-950 flex items-center justify-center shadow-md transition">
-              <QrCode className="w-5 h-5" />
-            </div>
-            <div>
-              <span className="font-extrabold tracking-tight text-base block leading-none text-white group-hover:text-amber-300 transition">
-                FeedbackPulse101
-              </span>
-              <span className={`text-[11px] font-medium ${THEME.muted}`}>Smart QR &amp; NFC Reputation</span>
-            </div>
-          </button>
+        {isOffline && (
+          <div className="relative z-50 bg-amber-400 text-stone-950 text-xs font-extrabold px-4 py-2 flex items-center justify-center gap-2">
+            <WifiOff className="w-4 h-4" />
+            Offline / Fail-Safe Mode: Showing cached data. Please reconnect to submit feedback.
+          </div>
+        )}
 
-          <div className="flex items-center gap-2.5">
-            {session ? (
-              <>
+        <header className="sticky top-0 z-40 border-b border-white/15 bg-stone-950/[0.88] backdrop-blur-2xl text-white">
+          <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => navigate('home')}
+              title="Go to FeedbackPulse101 Home"
+              className="flex items-center gap-2.5 text-left group cursor-pointer focus:outline-none"
+            >
+              <div className="w-9 h-9 rounded-xl bg-amber-400 group-hover:bg-amber-300 text-stone-950 flex items-center justify-center shadow-md transition">
+                <QrCode className="w-5 h-5" />
+              </div>
+              <div>
+                <span className="font-extrabold tracking-tight text-base block leading-none text-white group-hover:text-amber-300 transition">
+                  FeedbackPulse101
+                </span>
+                <span className={`text-[11px] font-medium ${THEME.muted}`}>Smart QR &amp; NFC Reputation</span>
+              </div>
+            </button>
+
+            <div className="flex items-center gap-2.5">
+              {session ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => navigate('dashboard')}
+                    className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm ${THEME.primaryBtn}`}
+                  >
+                    Dashboard
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    title="Sign Out All Devices"
+                    className="p-2 rounded-xl border border-white/25 bg-stone-900 text-white hover:bg-stone-800"
+                  >
+                    <LogOut className="w-4 h-4" />
+                  </button>
+                </>
+              ) : (
                 <button
                   type="button"
                   onClick={() => navigate('dashboard')}
-                  className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm ${THEME.primaryBtn}`}
+                  className={`px-4 py-2 rounded-xl text-sm ${THEME.primaryBtn}`}
                 >
-                  Dashboard
+                  Owner Sign In
+                </button>
+              )}
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1">
+          {route === 'home' && <HomePage onOpenSerial={(s) => navigate('rate', s)} />}
+          {route === 'rate' && <GuestRatingPage slug={standParam} isOffline={isOffline} />}
+          {route === 'dashboard' && <DashboardRouter session={session} onOpenLegal={setLegalModal} onGoHome={() => navigate('home')} />}
+        </main>
+
+        {!trackerChoice && (
+          <div className="fixed bottom-4 inset-x-4 z-50 max-w-3xl mx-auto">
+            <div className={`p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 ${THEME.card}`}>
+              <div className="text-xs space-y-1">
+                <div className="font-bold flex items-center gap-1.5 text-white">
+                  <ShieldCheck className={`w-4 h-4 ${THEME.accentText}`} /> Privacy &amp; Storage Notice (Zero Ad Trackers)
+                </div>
+                <p className={THEME.muted}>
+                  We do <strong>not</strong> use advertising or analytics trackers. Only strictly necessary security &amp; login session storage is used when you sign in.
+                </p>
+              </div>
+              <div className="flex items-center gap-2.5 shrink-0 w-full sm:w-auto">
+                <button
+                  type="button"
+                  onClick={() => handleTrackerDecision('REJECTED_NON_ESSENTIAL')}
+                  className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl border border-white/30 bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition"
+                >
+                  Reject Non-Essential
                 </button>
                 <button
                   type="button"
-                  onClick={handleLogout}
-                  title="Sign Out All Devices"
-                  className="p-2 rounded-xl border border-white/25 bg-stone-900 text-white hover:bg-stone-800"
+                  onClick={() => handleTrackerDecision('ACCEPTED_ESSENTIAL')}
+                  className={`flex-1 sm:flex-initial px-4 py-2.5 rounded-xl text-xs ${THEME.primaryBtn}`}
                 >
-                  <LogOut className="w-4 h-4" />
+                  Accept Essential
                 </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => navigate('dashboard')}
-                className={`px-4 py-2 rounded-xl text-sm ${THEME.primaryBtn}`}
-              >
-                Owner Sign In
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
-
-      <main className="flex-1">
-        {route === 'home' && <HomePage onOpenSerial={(s) => navigate('rate', s)} />}
-        {route === 'rate' && <GuestRatingPage slug={standParam} />}
-        {route === 'dashboard' && <DashboardRouter session={session} onOpenLegal={setLegalModal} onGoHome={() => navigate('home')} />}
-      </main>
-
-      {!trackerChoice && (
-        <div className="fixed bottom-4 inset-x-4 z-50 max-w-3xl mx-auto">
-          <div className={`p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 ${THEME.card}`}>
-            <div className="text-xs space-y-1">
-              <div className="font-bold flex items-center gap-1.5 text-white">
-                <ShieldCheck className={`w-4 h-4 ${THEME.accentText}`} /> Privacy &amp; Storage Notice (Zero Ad Trackers)
               </div>
-              <p className={THEME.muted}>
-                We do <strong>not</strong> use advertising or analytics trackers. Only strictly necessary security &amp; login session storage is used when you sign in.
-              </p>
-            </div>
-            <div className="flex items-center gap-2.5 shrink-0 w-full sm:w-auto">
-              <button
-                type="button"
-                onClick={() => handleTrackerDecision('REJECTED_NON_ESSENTIAL')}
-                className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl border border-white/30 bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition"
-              >
-                Reject Non-Essential
-              </button>
-              <button
-                type="button"
-                onClick={() => handleTrackerDecision('ACCEPTED_ESSENTIAL')}
-                className={`flex-1 sm:flex-initial px-4 py-2.5 rounded-xl text-xs ${THEME.primaryBtn}`}
-              >
-                Accept Essential
-              </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      <footer className="relative z-10 border-t border-white/15 bg-stone-950/[0.92] backdrop-blur-2xl text-stone-200">
-        <div className="max-w-6xl mx-auto px-4 py-10 space-y-8">
-          <div className="grid sm:grid-cols-3 gap-8 text-xs">
-            <div className="space-y-2.5">
-              <button
-                type="button"
-                onClick={() => navigate('home')}
-                className="flex items-center gap-2 text-left"
-              >
-                <div className="w-7 h-7 rounded-lg bg-amber-400 text-stone-950 flex items-center justify-center">
-                  <QrCode className="w-4 h-4" />
+        <footer className="relative z-10 border-t border-white/15 bg-stone-950/[0.92] backdrop-blur-2xl text-stone-200">
+          <div className="max-w-6xl mx-auto px-4 py-10 space-y-8">
+            <div className="grid sm:grid-cols-3 gap-8 text-xs">
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => navigate('home')}
+                  className="flex items-center gap-2 text-left"
+                >
+                  <div className="w-7 h-7 rounded-lg bg-amber-400 text-stone-950 flex items-center justify-center">
+                    <QrCode className="w-4 h-4" />
+                  </div>
+                  <span className="font-extrabold text-sm text-white">FeedbackPulse101</span>
+                </button>
+                <p className="text-stone-300 leading-relaxed">
+                  Smart QR &amp; NFC Reputation Management for Restaurants, Retail Stores &amp; Clinics. MSME Registered Enterprise • Bhopal / Raisen, MP, India.
+                </p>
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 text-[10px] font-bold">
+                    DPDP Act 2023 Compliant
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-400/15 border border-amber-300/30 text-amber-200 text-[10px] font-bold">
+                    SSL &amp; RLS Protected
+                  </span>
                 </div>
-                <span className="font-extrabold text-sm text-white">FeedbackPulse101</span>
-              </button>
-              <p className="text-stone-300 leading-relaxed">
-                Smart QR &amp; NFC Reputation Management for Restaurants, Retail Stores &amp; Clinics. MSME Registered Enterprise • Bhopal / Raisen, MP, India.
-              </p>
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 text-[10px] font-bold">
-                  DPDP Act 2023 Compliant
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full bg-amber-400/15 border border-amber-300/30 text-amber-200 text-[10px] font-bold">
-                  SSL &amp; RLS Protected
-                </span>
+              </div>
+
+              <div className="space-y-2">
+                <h4 className="font-extrabold text-white uppercase tracking-wider text-[11px]">Sales, Support &amp; Grievance</h4>
+                <p className="text-stone-300">
+                  <strong className="text-white">Phone / WhatsApp:</strong>{' '}
+                  <a href="tel:+918827379677" className="text-amber-300 hover:underline font-bold">+91 8827379677</a>
+                </p>
+                <p className="text-stone-300">
+                  <strong className="text-white">New Stand Orders &amp; Sales:</strong>{' '}
+                  <a href="mailto:sales@feedbackpulse101.in" className="text-amber-300 hover:underline">sales@feedbackpulse101.in</a>
+                </p>
+                <p className="text-stone-300">
+                  <strong className="text-white">Technical Support:</strong>{' '}
+                  <a href="mailto:support@feedbackpulse101.in" className="text-amber-300 hover:underline">support@feedbackpulse101.in</a>
+                </p>
+                <p className="text-stone-300">
+                  <strong className="text-white">DPDP Grievance Officer:</strong>{' '}
+                  <a href="mailto:grievance@feedbackpulse101.in" className="text-amber-300 hover:underline">grievance@feedbackpulse101.in</a>
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <h4 className="font-extrabold text-white uppercase tracking-wider text-[11px]">Policies &amp; Legal</h4>
+                <div className="flex flex-col items-start gap-1.5 font-semibold text-stone-300">
+                  <button type="button" onClick={() => setLegalModal('terms')} className="hover:text-amber-300 transition">
+                    Terms &amp; Conditions
+                  </button>
+                  <button type="button" onClick={() => setLegalModal('privacy')} className="hover:text-amber-300 transition">
+                    Privacy Policy &amp; Sub-Processors (DPDP 2023)
+                  </button>
+                  <button type="button" onClick={() => setLegalModal('refund')} className="hover:text-amber-300 transition">
+                    Refund &amp; Cancellation Policy
+                  </button>
+                  <button type="button" onClick={() => setLegalModal('contact')} className="hover:text-amber-300 transition">
+                    Contact &amp; Grievance Redressal
+                  </button>
+                </div>
               </div>
             </div>
 
-            <div className="space-y-2">
-              <h4 className="font-extrabold text-white uppercase tracking-wider text-[11px]">Sales, Support &amp; Grievance</h4>
-              <p className="text-stone-300">
-                <strong className="text-white">Phone / WhatsApp:</strong>{' '}
-                <a href="tel:+918827379677" className="text-amber-300 hover:underline font-bold">+91 8827379677</a>
-              </p>
-              <p className="text-stone-300">
-                <strong className="text-white">New Stand Orders &amp; Sales:</strong>{' '}
-                <a href="mailto:sales@feedbackpulse101.in" className="text-amber-300 hover:underline">sales@feedbackpulse101.in</a>
-              </p>
-              <p className="text-stone-300">
-                <strong className="text-white">Technical Support:</strong>{' '}
-                <a href="mailto:support@feedbackpulse101.in" className="text-amber-300 hover:underline">support@feedbackpulse101.in</a>
-              </p>
-              <p className="text-stone-300">
-                <strong className="text-white">DPDP Grievance Officer:</strong>{' '}
-                <a href="mailto:grievance@feedbackpulse101.in" className="text-amber-300 hover:underline">grievance@feedbackpulse101.in</a>
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              <h4 className="font-extrabold text-white uppercase tracking-wider text-[11px]">Policies &amp; Legal</h4>
-              <div className="flex flex-col items-start gap-1.5 font-semibold text-stone-300">
-                <button type="button" onClick={() => setLegalModal('terms')} className="hover:text-amber-300 transition">
-                  Terms &amp; Conditions
-                </button>
-                <button type="button" onClick={() => setLegalModal('privacy')} className="hover:text-amber-300 transition">
-                  Privacy Policy &amp; Sub-Processors (DPDP 2023)
-                </button>
-                <button type="button" onClick={() => setLegalModal('refund')} className="hover:text-amber-300 transition">
-                  Refund &amp; Cancellation Policy
-                </button>
-                <button type="button" onClick={() => setLegalModal('contact')} className="hover:text-amber-300 transition">
-                  Contact &amp; Grievance Redressal
-                </button>
-              </div>
+            <div className="pt-5 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-stone-400">
+              <span>© {new Date().getFullYear()} FeedbackPulse101. All rights reserved.</span>
+              <span>Zero Ad Trackers • 15-Day Account Recovery • Automated 15-Day Non-PII Owner Reports</span>
             </div>
           </div>
+        </footer>
 
-          <div className="pt-5 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-stone-400">
-            <span>© {new Date().getFullYear()} FeedbackPulse101. All rights reserved.</span>
-            <span>Zero Ad Trackers • 15-Day Account Recovery • Automated 15-Day Non-PII Owner Reports</span>
-          </div>
-        </div>
-      </footer>
-
-      {legalModal && <LegalModal type={legalModal} onClose={() => setLegalModal(null)} />}
-    </div>
+        {legalModal && <LegalModal type={legalModal} onClose={() => setLegalModal(null)} />}
+      </div>
+    </AppErrorBoundary>
   );
 }
 
@@ -773,7 +857,7 @@ function HomePage({ onOpenSerial }) {
   );
 }
 
-/* ==================== 2. GUEST RATING PAGE (DYNAMIC QUESTIONS + HUMAN KEYWORD REVIEWS) ==================== */
+/* ==================== 2. GUEST RATING PAGE (DYNAMIC QUESTIONS + 15-KEYWORD ROTATION + FAIL-SAFE) ==================== */
 const GUEST_UI_TEXT = {
   en: {
     ratePrompt: 'Rate 3 quick questions below',
@@ -787,6 +871,7 @@ const GUEST_UI_TEXT = {
     rateAll: 'Rate All 3 Questions to Continue',
     submitLow: 'Submit Feedback',
     submitHigh: 'Copy Review & Continue to Google Maps',
+    submitHighNoCopy: 'Continue to Google Maps',
     connectWith: 'Connect with',
     thankYouTitle: 'Thank You for Your Visit!',
     thankYouBody: (biz, stars) =>
@@ -810,6 +895,7 @@ const GUEST_UI_TEXT = {
     rateAll: 'आगे बढ़ने के लिए तीनों सवालों को रेट करें',
     submitLow: 'फीडबैक सबमिट करें',
     submitHigh: 'रिव्यू कॉपी करें और Google Maps पर जाएं',
+    submitHighNoCopy: 'Google Maps पर जाएं',
     connectWith: 'जुड़ें:',
     thankYouTitle: 'आपकी विज़िट के लिए धन्यवाद!',
     thankYouBody: (biz, stars) =>
@@ -833,6 +919,7 @@ const GUEST_UI_TEXT = {
     rateAll: 'Aage badhne ke liye teeno questions rate karein',
     submitLow: 'Feedback Submit Karein',
     submitHigh: 'Review Copy Karein & Google Maps par Jayein',
+    submitHighNoCopy: 'Google Maps par Jayein',
     connectWith: 'Connect karein:',
     thankYouTitle: 'Visit Karne Ke Liye Shukriya!',
     thankYouBody: (biz, stars) =>
@@ -852,14 +939,28 @@ function buildHumanReviewPool(bizName, loc, lang, questionsList, rawKeywords = '
     .split(',')
     .map((k) => k.trim())
     .filter(Boolean)
-    .slice(0, 5);
+    .slice(0, 15);
+
+  const rotatedKeywords = [...keywords];
+  for (let i = rotatedKeywords.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [rotatedKeywords[i], rotatedKeywords[j]] = [rotatedKeywords[j], rotatedKeywords[i]];
+  }
+
+  const getKwPair = (offset) => {
+    if (rotatedKeywords.length === 0) return { kw1: '', kw2: '' };
+    const kw1 = rotatedKeywords[offset % rotatedKeywords.length];
+    const kw2 =
+      rotatedKeywords.length > 1
+        ? rotatedKeywords[(offset + 1) % rotatedKeywords.length]
+        : '';
+    return { kw1, kw2: kw2 && kw2 !== kw1 ? kw2 : '' };
+  };
 
   const ranked = qs
     .map((q, i) => ({ q, score: Number(scores[i]) || 5 }))
     .sort((a, b) => b.score - a.score);
 
-  const kw1 = keywords[0] || '';
-  const kw2 = keywords[1] || keywords[0] || '';
   const place = loc ? ` in ${loc}` : '';
   const placeHi = loc ? ` (${loc})` : '';
 
@@ -867,14 +968,17 @@ function buildHumanReviewPool(bizName, loc, lang, questionsList, rawKeywords = '
     const t1 = ranked[0].q.phraseHi;
     const t2 = ranked[1].q.phraseHi;
     const t3 = ranked[2].q.phraseHi;
-    const kwLine = kw1 ? ` खासकर ${kw1}${kw2 && kw2 !== kw1 ? ` और ${kw2}` : ''} वाकई बहुत पसंद आया।` : '';
+    const kwLine = (offset) => {
+      const { kw1, kw2 } = getKwPair(offset);
+      return kw1 ? ` खासकर ${kw1}${kw2 ? ` और ${kw2}` : ''} वाकई बहुत पसंद आया।` : '';
+    };
     return [
-      `आज ${bizName}${placeHi} जाना हुआ और अनुभव सच में बहुत अच्छा रहा। ${t1} और ${t2} दोनों ही बढ़िया थे।${kwLine} दोबारा ज़रूर आऊँगा।`,
-      `${bizName} में आकर दिल खुश हो गया। यहाँ ${t1} पर पूरा ध्यान दिया जाता है और ${t3} भी बहुत अच्छा लगा।${kwLine} मेरी तरफ़ से 5 स्टार!`,
-      `अगर आप ${loc || 'इस एरिया'} में अच्छी जगह ढूंढ रहे हैं तो ${bizName} ज़रूर जाएं। ${t2} और ${t1} ने पूरा दिन बना दिया।${kwLine}`,
-      `${bizName}${placeHi} की सबसे अच्छी बात है ${t1}। साथ ही ${t2} भी बहुत बढ़िया रहा।${kwLine} परिवार और दोस्तों के साथ आने लायक जगह है।`,
-      `पहली बार ${bizName} आया था और अनुभव उम्मीद से भी बेहतर रहा। ${t1}, ${t2} और ${t3} — सब कुछ एकदम सही था।${kwLine}`,
-      `${bizName} का अनुभव वाकई यादगार रहा। ${t2} और ${t1} देखकर लगा कि यहाँ ग्राहकों का पूरा ख्याल रखा जाता है।${kwLine}`,
+      `आज ${bizName}${placeHi} जाना हुआ और अनुभव सच में बहुत अच्छा रहा। ${t1} और ${t2} दोनों ही बढ़िया थे।${kwLine(0)} दोबारा ज़रूर आऊँगा।`,
+      `${bizName} में आकर दिल खुश हो गया। यहाँ ${t1} पर पूरा ध्यान दिया जाता है और ${t3} भी बहुत अच्छा लगा।${kwLine(2)} मेरी तरफ़ से 5 स्टार!`,
+      `अगर आप ${loc || 'इस एरिया'} में अच्छी जगह ढूंढ रहे हैं तो ${bizName} ज़रूर जाएं। ${t2} और ${t1} ने पूरा दिन बना दिया।${kwLine(4)}`,
+      `${bizName}${placeHi} की सबसे अच्छी बात है ${t1}। साथ ही ${t2} भी बहुत बढ़िया रहा।${kwLine(6)} परिवार और दोस्तों के साथ आने लायक जगह है।`,
+      `पहली बार ${bizName} आया था और अनुभव उम्मीद से भी बेहतर रहा। ${t1}, ${t2} और ${t3} — सब कुछ एकदम सही था।${kwLine(8)}`,
+      `${bizName} का अनुभव वाकई यादगार रहा। ${t2} और ${t1} देखकर लगा कि यहाँ ग्राहकों का पूरा ख्याल रखा जाता है।${kwLine(10)}`,
     ];
   }
 
@@ -882,31 +986,35 @@ function buildHumanReviewPool(bizName, loc, lang, questionsList, rawKeywords = '
     const t1 = ranked[0].q.phraseHinglish;
     const t2 = ranked[1].q.phraseHinglish;
     const t3 = ranked[2].q.phraseHinglish;
-    const kwLine = kw1 ? ` Specially ${kw1}${kw2 && kw2 !== kw1 ? ` aur ${kw2}` : ''} bahut pasand aaya.` : '';
+    const kwLine = (offset) => {
+      const { kw1, kw2 } = getKwPair(offset);
+      return kw1 ? ` Specially ${kw1}${kw2 ? ` aur ${kw2}` : ''} bahut pasand aaya.` : '';
+    };
     return [
-      `Aaj ${bizName}${placeHi} visit kiya aur experience kaafi accha raha. ${t1} aur ${t2} dono hi badhiya lage.${kwLine} Next time phir zaroor aayenge.`,
-      `${bizName} par aakar bahut accha laga. Yahan ${t1} par kaafi dhyan diya jata hai aur ${t3} bhi bilkul sahi tha.${kwLine} Full 5 stars!`,
-      `Agar aap ${loc || 'is area'} mein acchi jagah dekh rahe hain toh ${bizName} zaroor try karein. ${t2} aur ${t1} ne dil jeet liya.${kwLine}`,
-      `${bizName}${placeHi} ki sabse acchi baat hai ${t1}. Saath hi ${t2} bhi kaafi smooth raha.${kwLine} Friends aur family ke liye best jagah hai.`,
-      `First time ${bizName} aaya tha aur overall experience umeed se bhi better raha. ${t1} aur ${t3} dono zabardast the.${kwLine}`,
-      `${bizName} ka visit kaafi pleasant raha. ${t2} aur ${t1} dekh kar laga ki team har customer ka poora khayal rakhti hai.${kwLine}`,
+      `Aaj ${bizName}${placeHi} visit kiya aur experience kaafi accha raha. ${t1} aur ${t2} dono hi badhiya lage.${kwLine(0)} Next time phir zaroor aayenge.`,
+      `${bizName} par aakar bahut accha laga. Yahan ${t1} par kaafi dhyan diya jata hai aur ${t3} bhi bilkul sahi tha.${kwLine(2)} Full 5 stars!`,
+      `Agar aap ${loc || 'is area'} mein acchi jagah dekh rahe hain toh ${bizName} zaroor try karein. ${t2} aur ${t1} ne dil jeet liya.${kwLine(4)}`,
+      `${bizName}${placeHi} ki sabse acchi baat hai ${t1}. Saath hi ${t2} bhi kaafi smooth raha.${kwLine(6)} Friends aur family ke liye best jagah hai.`,
+      `First time ${bizName} aaya tha aur overall experience umeed se bhi better raha. ${t1} aur ${t3} dono zabardast the.${kwLine(8)}`,
+      `${bizName} ka visit kaafi pleasant raha. ${t2} aur ${t1} dekh kar laga ki team har customer ka poora khayal rakhti hai.${kwLine(10)}`,
     ];
   }
 
   const t1 = ranked[0].q.phraseEn;
   const t2 = ranked[1].q.phraseEn;
   const t3 = ranked[2].q.phraseEn;
-  const kwSnippet = kw1
-    ? ` Really enjoyed the ${kw1}${kw2 && kw2 !== kw1 ? ` and ${kw2}` : ''} as well.`
-    : '';
+  const kwSnippet = (offset) => {
+    const { kw1, kw2 } = getKwPair(offset);
+    return kw1 ? ` Really enjoyed the ${kw1}${kw2 ? ` and ${kw2}` : ''} as well.` : '';
+  };
 
   return [
-    `Stopped by ${bizName}${place} today and had a really good experience. What stood out most was ${t1}, along with ${t2}.${kwSnippet} Would gladly come back again.`,
-    `Really happy with my visit to ${bizName}. You can tell they care about ${t1}, and ${t3} made the whole visit effortless.${kwSnippet} Five stars from me.`,
-    `If you're around ${loc || 'the area'}, ${bizName} is definitely worth a visit. I especially appreciated ${t2} and ${t1}.${kwSnippet}`,
-    `Had a great time at ${bizName}${place}. Everything felt well taken care of—especially ${t1} and ${t2}.${kwSnippet} Easy 5-star recommendation.`,
-    `Visited ${bizName} for the first time and came away genuinely impressed by ${t1} and ${t3}.${kwSnippet} Will be recommending it to friends and family.`,
-    `Smooth experience from start to finish at ${bizName}${place}. Loved ${t2}, and ${t1} really lived up to expectations.${kwSnippet}`,
+    `Stopped by ${bizName}${place} today and had a really good experience. What stood out most was ${t1}, along with ${t2}.${kwSnippet(0)} Would gladly come back again.`,
+    `Really happy with my visit to ${bizName}. You can tell they care about ${t1}, and ${t3} made the whole visit effortless.${kwSnippet(2)} Five stars from me.`,
+    `If you're around ${loc || 'the area'}, ${bizName} is definitely worth a visit. I especially appreciated ${t2} and ${t1}.${kwSnippet(4)}`,
+    `Had a great time at ${bizName}${place}. Everything felt well taken care of—especially ${t1} and ${t2}.${kwSnippet(6)} Easy 5-star recommendation.`,
+    `Visited ${bizName} for the first time and came away genuinely impressed by ${t1} and ${t3}.${kwSnippet(8)} Will be recommending it to friends and family.`,
+    `Smooth experience from start to finish at ${bizName}${place}. Loved ${t2}, and ${t1} really lived up to expectations.${kwSnippet(10)}`,
   ];
 }
 
@@ -922,7 +1030,7 @@ function pickFourRandomReviews(bizName, loc, lang, questionsList, rawKeywords, s
   return shuffled.slice(0, 4);
 }
 
-function GuestRatingPage({ slug }) {
+function GuestRatingPage({ slug, isOffline }) {
   const [stand, setStand] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -939,6 +1047,7 @@ function GuestRatingPage({ slug }) {
 
   const [contact, setContact] = useState('');
   const [lowScorePage, setLowScorePage] = useState(false);
+  const [lastFeedbackId, setLastFeedbackId] = useState(null);
   const [privateSaved, setPrivateSaved] = useState(false);
   const [closedTabNotice, setClosedTabNotice] = useState(false);
 
@@ -949,14 +1058,18 @@ function GuestRatingPage({ slug }) {
   useEffect(() => {
     const loadStand = async () => {
       setLoading(true);
-      const { data } = await supabase.rpc('get_public_stand_by_slug', { p_slug: slug });
-      const resolved = Array.isArray(data) ? data[0] || null : data;
-      setStand(resolved);
-      if (resolved) {
-        const activeQs = normalizeStandQuestions(resolved.survey_questions);
-        setAiSuggestions(
-          pickFourRandomReviews(resolved.business_name, resolved.location_label, 'en', activeQs, resolved.review_keywords, [5, 5, 5])
-        );
+      try {
+        const { data } = await supabase.rpc('get_public_stand_by_slug', { p_slug: slug });
+        const resolved = Array.isArray(data) ? data[0] || null : data;
+        setStand(resolved);
+        if (resolved) {
+          const activeQs = normalizeStandQuestions(resolved.survey_questions);
+          setAiSuggestions(
+            pickFourRandomReviews(resolved.business_name, resolved.location_label, 'en', activeQs, resolved.review_keywords, [5, 5, 5])
+          );
+        }
+      } catch {
+        setStand(null);
       }
       setLoading(false);
     };
@@ -1058,21 +1171,25 @@ function GuestRatingPage({ slug }) {
       if (gateRes.status !== 404 && gateRes.status !== 405) {
         const gateData = await gateRes.json().catch(() => ({}));
         if (!gateRes.ok) {
-          return { error: { message: gateData.error || 'Unable to submit feedback right now.' } };
+          return { error: { message: gateData.error || 'Unable to submit feedback right now.' }, id: null };
         }
-        return { error: null };
+        return { error: null, id: gateData.id || null };
       }
     } catch {
+      if (isOffline) {
+        return { error: { message: 'You appear to be offline. Please reconnect to the internet and tap Submit again.' }, id: null };
+      }
       if (TURNSTILE_SITE_KEY) {
-        return { error: { message: 'Security verification gate unreachable. Please check your connection and try again.' } };
+        return { error: { message: 'Security verification gate unreachable. Please check your connection and try again.' }, id: null };
       }
     }
 
     if (TURNSTILE_SITE_KEY) {
-      return { error: { message: 'Server security verification endpoint unavailable.' } };
+      return { error: { message: 'Server security verification endpoint unavailable.' }, id: null };
     }
 
-    return supabase.from('feedback_logs').insert(rowPayload);
+    const { data, error } = await supabase.from('feedback_logs').insert(rowPayload).select('id').maybeSingle();
+    return { error, id: data?.id || null };
   };
 
   const handleSurveySubmit = async (e) => {
@@ -1093,7 +1210,7 @@ function GuestRatingPage({ slug }) {
     const topicLabels = activeQuestions.map((q) => q.en).join(' | ');
     const breakdownSummary = `[Q1:${q1}/5, Q2:${q2}/5, Q3:${q3}/5 | Total:${totalStars}/15 | Lang:${reviewLang.toUpperCase()} | Topics:${topicLabels}] ${reviewText.trim()}`;
 
-    const { error } = await recordFeedbackServerGated({
+    const { error, id } = await recordFeedbackServerGated({
       stand_id: stand.id,
       stand_slug: stand.stand_slug,
       rating_score: totalStars,
@@ -1115,6 +1232,7 @@ function GuestRatingPage({ slug }) {
     }
 
     if (lowScore) {
+      setLastFeedbackId(id);
       setCaptchaToken('');
       setLowScorePage(true);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1135,6 +1253,10 @@ function GuestRatingPage({ slug }) {
       closePageSafely();
       return;
     }
+    if (TURNSTILE_SITE_KEY && !lastFeedbackId) {
+      setErrorMsg('Unable to attach contact details to this submission.');
+      return;
+    }
     if (TURNSTILE_SITE_KEY && !captchaToken) {
       setErrorMsg('Please complete the human verification check before sending contact details.');
       return;
@@ -1142,6 +1264,7 @@ function GuestRatingPage({ slug }) {
     setSubmitting(true);
     setErrorMsg('');
     const { error } = await recordFeedbackServerGated({
+      follow_up_id: lastFeedbackId,
       stand_id: stand.id,
       stand_slug: stand.stand_slug,
       rating_score: totalStars || 1,
@@ -1183,6 +1306,7 @@ function GuestRatingPage({ slug }) {
   const hasSocialLinks = Boolean(safeInstagram || safeWhatsapp || safeYoutube);
 
   if (lowScorePage) {
+    const canShowFollowUpForm = !privateSaved && (!TURNSTILE_SITE_KEY || Boolean(lastFeedbackId));
     return (
       <div className="max-w-md mx-auto my-10 px-4">
         <div className={`p-8 text-center space-y-5 ${THEME.card}`}>
@@ -1196,7 +1320,7 @@ function GuestRatingPage({ slug }) {
             </p>
           </div>
 
-          {!privateSaved ? (
+          {canShowFollowUpForm ? (
             <form onSubmit={saveFollowUpContact} className="space-y-2.5 text-left pt-2 border-t border-white/15">
               <label className={`block text-xs font-semibold ${THEME.muted}`}>{ui.followUpLabel}</label>
               <div className="flex gap-2">
@@ -1219,11 +1343,11 @@ function GuestRatingPage({ slug }) {
               <TurnstileWidget onVerify={setCaptchaToken} />
               {errorMsg && <p className="text-[11px] font-bold text-rose-300">{errorMsg}</p>}
             </form>
-          ) : (
+          ) : privateSaved ? (
             <div className="p-3 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-bold">
               {ui.contactSent}
             </div>
-          )}
+          ) : null}
 
           <div className="pt-3 border-t border-white/15">
             {closedTabNotice ? (
@@ -1392,7 +1516,9 @@ function GuestRatingPage({ slug }) {
             ? ui.rateAll
             : isLowRating
             ? ui.submitLow
-            : ui.submitHigh}
+            : reviewText.trim()
+            ? ui.submitHigh
+            : ui.submitHighNoCopy}
         </button>
 
         {hasSocialLinks && (
@@ -1518,7 +1644,7 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
       if (!data) {
         await supabase
           .from('owner_profiles')
-          .upsert({ id: session.user.id, email: session.user.email, is_super_admin: serverIsAdmin }, { onConflict: 'id' });
+          .upsert({ id: session.user.id, email: session.user.email }, { onConflict: 'id' });
         data = await fetchDecryptedOwnerProfile();
       }
 
@@ -1661,6 +1787,7 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
       if (pErr) {
         setLoading(false);
         setVerifyStage('idle');
+        setParentVerifiedAt('');
         setAuthError('Invalid or expired Parent/Guardian 8-digit OTP code.');
         return;
       }
@@ -1678,6 +1805,7 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
       setVerifyStage('idle');
       setOtpDigits(Array(8).fill(''));
       setCaptchaToken('');
+      setParentVerifiedAt('');
       setAuthError('Invalid or expired 8-digit code. Please check your inbox or request a fresh code below.');
     } else {
       const nowIso = new Date().toISOString();
@@ -1743,14 +1871,19 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
 
   const submitReloginPermissionRequest = async (e) => {
     e.preventDefault();
+    setAuthError('');
     setReloginRequestBusy(true);
-    await supabase.from('account_relogin_requests').insert({
+    const { error } = await supabase.from('account_relogin_requests').insert({
       user_id: session.user.id,
       owner_email: session.user.email.trim().toLowerCase(),
       payment_note: reloginNote.trim() || 'Requested service reactivation within 15-day recovery window',
       status: 'PENDING_APPROVAL',
     });
     setReloginRequestBusy(false);
+    if (error) {
+      setAuthError(error.message || 'Could not submit re-login request. Please try again.');
+      return;
+    }
     setReloginRequestSent(true);
   };
 
@@ -1758,6 +1891,7 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
     e.preventDefault();
     if (!tickTermsAt || !tickPrivacyAt || !tickAgeAt) return;
     setLoading(true);
+    setAuthError('');
 
     const serverIsAdmin = await checkServerAdminStatus();
 
@@ -1775,6 +1909,12 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
         marketing_consent_at: tickMarketingAt || null,
       }, { onConflict: 'id' });
 
+    if (error) {
+      setLoading(false);
+      setAuthError(error.message || 'Could not record consent timestamps. Please try again.');
+      return;
+    }
+
     const maskedAuditEmail = maskEmail(session.user.email);
     const auditRows = [
       { user_id: session.user.id, user_email: maskedAuditEmail, consent_type: 'TERMS_AND_CONDITIONS', granted: true, recorded_at: tickTermsAt },
@@ -1787,18 +1927,16 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
     const refreshed = await fetchDecryptedOwnerProfile();
     setLoading(false);
 
-    if (!error) {
-      setProfile({
-        ...(refreshed || profile || {}),
-        id: session.user.id,
-        email: refreshed?.email || maskedAuditEmail,
-        full_name: refreshed?.full_name || ownerFullName.trim() || null,
-        terms_accepted_at: tickTermsAt,
-        privacy_accepted_at: tickPrivacyAt,
-        age_verified_at: tickAgeAt,
-        is_super_admin: Boolean(refreshed?.is_super_admin || profile?.is_super_admin || serverIsAdmin),
-      });
-    }
+    setProfile({
+      ...(refreshed || profile || {}),
+      id: session.user.id,
+      email: refreshed?.email || maskedAuditEmail,
+      full_name: refreshed?.full_name || ownerFullName.trim() || null,
+      terms_accepted_at: tickTermsAt,
+      privacy_accepted_at: tickPrivacyAt,
+      age_verified_at: tickAgeAt,
+      is_super_admin: Boolean(refreshed?.is_super_admin || profile?.is_super_admin || serverIsAdmin),
+    });
   };
 
   if (!session || verifyStage === 'verified' || verifyStage === 'confirmed') {
@@ -2025,6 +2163,7 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
                         setParentOtpSent(false);
                         setOtpDigits(Array(8).fill(''));
                         setParentOtpCode('');
+                        setParentVerifiedAt('');
                         setVerifyStage('idle');
                         setCaptchaToken('');
                         setAuthError('');
@@ -2042,6 +2181,7 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
                     setParentOtpSent(false);
                     setOtpDigits(Array(8).fill(''));
                     setParentOtpCode('');
+                    setParentVerifiedAt('');
                     setVerifyStage('idle');
                     setCaptchaToken('');
                     setAuthError('');
@@ -2082,6 +2222,12 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
               Dashboard access is locked. To restart your services within the 15-day recovery window, complete your renewal payment and request Super Admin access approval below:
             </p>
           </div>
+
+          {authError && (
+            <div className="p-3 rounded-xl bg-rose-500/25 border border-rose-400/40 text-rose-100 text-xs font-bold">
+              {authError}
+            </div>
+          )}
 
           {reloginRequestSent ? (
             <div className="p-3.5 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-bold">
@@ -2134,6 +2280,12 @@ function DashboardRouter({ session, onOpenLegal, onGoHome }) {
           <p className={`text-xs ${THEME.muted}`}>
             No boxes are pre-ticked. Each box you select records your individual consent with an exact timestamp.
           </p>
+
+          {authError && (
+            <div className="p-3 rounded-xl bg-rose-500/25 border border-rose-400/40 text-rose-100 text-xs font-bold">
+              {authError}
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-bold mb-1.5 text-white">Business Owner / Authorized Representative Name</label>
@@ -2381,7 +2533,7 @@ function SuperAdminDashboard({ session }) {
     const { data: savedRow, error } = await supabase
       .from('subscription_plans')
       .upsert(dbRow)
-      .select()
+      .select('id, name, stand_price, plan_amount, duration_months, base_days, bonus_days, total_days, bundle_price, final_bundle_price, discount_target, discount_type, discount_value, applied_discount, original_total, final_price, extra_free_month, created_at')
       .single();
 
     setSavingPlanBusy(false);
@@ -2456,20 +2608,44 @@ function SuperAdminDashboard({ session }) {
       .select('id, owner_id, owner_email, business_name, stand_slug, location_label, bundle_name, google_review_url, instagram_url, whatsapp_url, youtube_url, plan_type, plan_amount, payment_method, payment_status, is_active, subscription_expires_at, survey_questions, review_keywords, created_at')
       .order('created_at', { ascending: false });
     setStands(data || []);
-    const { data: inc } = await supabase.from('security_incidents').select('*').eq('resolved', false).order('detected_at', { ascending: false });
+
+    const { data: inc } = await supabase
+      .from('security_incidents')
+      .select('id, title, details, detected_at, report_deadline_at, resolved')
+      .eq('resolved', false)
+      .order('detected_at', { ascending: false });
     setIncidents(inc || []);
-    const { data: delH } = await supabase.from('deleted_accounts_history').select('*').order('deleted_at', { ascending: false }).limit(25);
+
+    const { data: delH } = await supabase
+      .from('deleted_accounts_history')
+      .select('id, owner_email, owner_name, status, stands_deleted_count, feedback_deleted_count, permanent_delete_at, deleted_at')
+      .order('deleted_at', { ascending: false })
+      .limit(25);
     setDeletedHistory(delH || []);
-    const { data: delStands } = await supabase.from('deleted_stands_history').select('*').order('deleted_at', { ascending: false }).limit(50);
+
+    const { data: delStands } = await supabase
+      .from('deleted_stands_history')
+      .select('id, business_name, stand_slug, owner_email, bundle_name, deleted_feedback_count, deleted_at, deleted_by_email, integrity_sha256')
+      .order('deleted_at', { ascending: false })
+      .limit(50);
     setDeletedStandsLog(delStands || []);
-    const { data: relReqs } = await supabase.from('account_relogin_requests').select('*').order('requested_at', { ascending: false }).limit(25);
+
+    const { data: relReqs } = await supabase
+      .from('account_relogin_requests')
+      .select('id, owner_email, status, payment_note, requested_at, approved_at')
+      .order('requested_at', { ascending: false })
+      .limit(25);
     setReloginRequests(relReqs || []);
   };
 
   useEffect(() => { loadAllStands(); }, []);
 
   const resolveIncident = async (id) => {
-    await supabase.from('security_incidents').update({ resolved: true }).eq('id', id);
+    const { error } = await supabase.from('security_incidents').update({ resolved: true }).eq('id', id);
+    if (error) {
+      setMsg(`Could not close incident: ${error.message}`);
+      return;
+    }
     loadAllStands();
   };
 
@@ -2741,6 +2917,7 @@ function SuperAdminDashboard({ session }) {
     const nextExpiry = planObj.days > 0
       ? new Date(baseTime + planObj.days * 24 * 60 * 60 * 1000).toISOString()
       : null;
+
     const { error } = await supabase
       .from('qr_stands')
       .update({
@@ -2751,10 +2928,12 @@ function SuperAdminDashboard({ session }) {
         expiry_reminder_sent_at: null,
       })
       .eq('id', stand.id);
+
     if (error) {
       setMsg(`Approval error: ${error.message}`);
       return;
     }
+
     const paidAmount = stand.plan_amount ?? planObj.price;
     setMsg(`Payment confirmed (₹${paidAmount}) & extended +${planObj.days} days for ${stand.stand_slug}.`);
     if (stand.owner_email && !stand.owner_email.includes('***@')) {
@@ -3755,7 +3934,7 @@ function SuperAdminDashboard({ session }) {
   );
 }
 
-/* ==================== 5. SHOP OWNER DASHBOARD (3 STRUCTURED SECTIONS + COLLAPSIBLE FEEDBACK + 2-CUSTOM QUESTION PICKER) ==================== */
+/* ==================== 5. SHOP OWNER DASHBOARD ==================== */
 function ShopOwnerDashboard({ session, profile, onGoHome }) {
   const [stands, setStands] = useState([]);
   const [logs, setLogs] = useState([]);
@@ -3774,11 +3953,12 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
   const [selectedPayMethod, setSelectedPayMethod] = useState('CASH');
   const [payNotice, setPayNotice] = useState('');
 
-  // Survey Questions & Keywords Modal State (Supports up to 2 custom questions + presets = 3 total)
+  // Survey Questions & Keywords Modal State (Up to 3 custom questions + presets = 3 total, up to 15 keywords)
   const [questionModalStand, setQuestionModalStand] = useState(null);
   const [selectedQuestionIds, setSelectedQuestionIds] = useState(['quality', 'staff', 'cleanliness']);
   const [customQuestion1, setCustomQuestion1] = useState('');
   const [customQuestion2, setCustomQuestion2] = useState('');
+  const [customQuestion3, setCustomQuestion3] = useState('');
   const [reviewKeywordsInput, setReviewKeywordsInput] = useState('');
   const [questionCategoryFilter, setQuestionCategoryFilter] = useState('ALL');
   const [questionSaveError, setQuestionSaveError] = useState('');
@@ -3789,6 +3969,8 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
   const [ownerWaNumber, setOwnerWaNumber] = useState('');
   const [ownerYtHandle, setOwnerYtHandle] = useState('');
   const [socialSaveError, setSocialSaveError] = useState('');
+
+  const [ownerActionCaptcha, setOwnerActionCaptcha] = useState('');
 
   const [cancelStand, setCancelStand] = useState(null);
   const [cancelOtpSent, setCancelOtpSent] = useState(false);
@@ -3808,7 +3990,6 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
     return `${user.slice(0, 2)}***@${domain}`;
   };
 
-  // Relies directly on PostgreSQL RLS (owner_email_hash blind index) and selects only safe non-encrypted columns
   const loadOwnerData = async () => {
     const remotePlans = await fetchGlobalPlansCatalog();
     setPlansCatalog(remotePlans);
@@ -3845,13 +4026,39 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
     };
   }, [payStand, questionModalStand, socialModalStand, cancelStand, deleteAllModal]);
 
+  const sendOwnerOtpViaGate = async () => {
+    if (TURNSTILE_SITE_KEY && !ownerActionCaptcha) {
+      return { error: { message: 'Please complete the human verification check first.' } };
+    }
+    try {
+      const res = await fetch('/api/auth-gate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: session.user.email.trim().toLowerCase(),
+          turnstileToken: ownerActionCaptcha,
+          redirectTo: `${window.location.origin}/dashboard`,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { error: { message: data.error || data.msg || 'Verification gate failed.' } };
+      return { error: null };
+    } catch {
+      return { error: { message: 'Verification gate unreachable. Please try again.' } };
+    }
+  };
+
   const toggle15dEmailPreference = async () => {
     const nextVal = !receive15dReports;
-    setReceive15dReports(nextVal);
-    await supabase
+    const { error } = await supabase
       .from('owner_profiles')
       .update({ receive_15d_reports: nextVal })
       .eq('id', session.user.id);
+    if (error) {
+      setPayNotice(`Could not update email preference: ${error.message}`);
+      return;
+    }
+    setReceive15dReports(nextVal);
     setPayNotice(nextVal ? '15-Day Automated Survey Report Emails enabled.' : '15-Day Automated Survey Report Emails paused.');
   };
 
@@ -3863,9 +4070,10 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
     const customItems = normalized.filter((q) => !QUESTION_LIBRARY.some((lib) => lib.id === q.id));
 
     setQuestionModalStand(s);
-    setSelectedQuestionIds(matchedIds.length > 0 ? matchedIds.slice(0, 3) : ['quality', 'staff', 'cleanliness']);
+    setSelectedQuestionIds(matchedIds.slice(0, 3));
     setCustomQuestion1(customItems[0] ? customItems[0].en : '');
     setCustomQuestion2(customItems[1] ? customItems[1].en : '');
+    setCustomQuestion3(customItems[2] ? customItems[2].en : '');
     setReviewKeywordsInput(s.review_keywords || '');
     setQuestionCategoryFilter('ALL');
     setQuestionSaveError('');
@@ -3877,12 +4085,15 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
       if (prev.includes(qId)) {
         return prev.filter((id) => id !== qId);
       }
-      const customCount = (customQuestion1.trim() ? 1 : 0) + (customQuestion2.trim() ? 1 : 0);
+      const customCount =
+        (customQuestion1.trim() ? 1 : 0) +
+        (customQuestion2.trim() ? 1 : 0) +
+        (customQuestion3.trim() ? 1 : 0);
       const maxSlots = Math.max(0, 3 - customCount);
       if (prev.length >= maxSlots) {
         setQuestionSaveError(
           maxSlots === 0
-            ? 'You already entered 3 questions. Clear a custom question first to pick a preset.'
+            ? 'You already entered 3 custom questions. Clear one custom question first to pick a preset.'
             : `You can select up to ${maxSlots} preset question(s) while using ${customCount} custom question(s). Uncheck one first.`
         );
         return prev;
@@ -3899,34 +4110,27 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
       .map((id) => QUESTION_LIBRARY.find((q) => q.id === id))
       .filter(Boolean);
 
-    const cleanCustom1 = customQuestion1.trim().replace(/[<>{}]/g, '').slice(0, 90);
-    const cleanCustom2 = customQuestion2.trim().replace(/[<>{}]/g, '').slice(0, 90);
+    const customEntries = [
+      { id: 'custom_owner_1', val: customQuestion1 },
+      { id: 'custom_owner_2', val: customQuestion2 },
+      { id: 'custom_owner_3', val: customQuestion3 },
+    ];
 
-    if (cleanCustom1) {
-      chosenObjects.push({
-        id: 'custom_owner_1',
-        category: 'Custom',
-        en: cleanCustom1,
-        hi: cleanCustom1,
-        hinglish: cleanCustom1,
-        phraseEn: cleanCustom1.toLowerCase(),
-        phraseHi: cleanCustom1,
-        phraseHinglish: cleanCustom1,
-      });
-    }
-
-    if (cleanCustom2) {
-      chosenObjects.push({
-        id: 'custom_owner_2',
-        category: 'Custom',
-        en: cleanCustom2,
-        hi: cleanCustom2,
-        hinglish: cleanCustom2,
-        phraseEn: cleanCustom2.toLowerCase(),
-        phraseHi: cleanCustom2,
-        phraseHinglish: cleanCustom2,
-      });
-    }
+    customEntries.forEach((entry) => {
+      const cleanCustom = entry.val.trim().replace(/[<>{}]/g, '').slice(0, 90);
+      if (cleanCustom) {
+        chosenObjects.push({
+          id: entry.id,
+          category: 'Custom',
+          en: cleanCustom,
+          hi: cleanCustom,
+          hinglish: cleanCustom,
+          phraseEn: cleanCustom.toLowerCase(),
+          phraseHi: cleanCustom,
+          phraseHinglish: cleanCustom,
+        });
+      }
+    });
 
     if (chosenObjects.length !== 3) {
       setQuestionSaveError(`Please select or enter exactly 3 questions total (currently ${chosenObjects.length} selected).`);
@@ -3937,9 +4141,9 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
       .split(',')
       .map((k) => k.trim().replace(/[<>{}]/g, ''))
       .filter(Boolean)
-      .slice(0, 6)
+      .slice(0, 15)
       .join(', ')
-      .slice(0, 140);
+      .slice(0, 300);
 
     setQuestionSaveBusy(true);
     setQuestionSaveError('');
@@ -3957,7 +4161,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
     if (error) {
       setQuestionSaveError(error.message);
     } else {
-      setPayNotice(`Saved 3 custom survey questions & review keywords for ${questionModalStand.stand_slug}!`);
+      setPayNotice(`Saved 3 custom survey questions & up to 15 review keywords for ${questionModalStand.stand_slug}!`);
       setQuestionModalStand(null);
       loadOwnerData();
     }
@@ -4045,11 +4249,9 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
     if (delBusy) return;
     setDelError('');
     setDelBusy(true);
-    const { error } = await supabase.auth.signInWithOtp({
-      email: session.user.email,
-      options: { shouldCreateUser: false },
-    });
+    const { error } = await sendOwnerOtpViaGate();
     setDelBusy(false);
+    setOwnerActionCaptcha('');
     if (error) setDelError(error.message);
     else setDelOtpSent(true);
   };
@@ -4174,11 +4376,9 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
     if (cancelBusy) return;
     setCancelError('');
     setCancelBusy(true);
-    const { error } = await supabase.auth.signInWithOtp({
-      email: session.user.email,
-      options: { shouldCreateUser: false },
-    });
+    const { error } = await sendOwnerOtpViaGate();
     setCancelBusy(false);
+    setOwnerActionCaptcha('');
     if (error) setCancelError(error.message);
     else setCancelOtpSent(true);
   };
@@ -4324,7 +4524,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
 
             <button
               type="button"
-              onClick={() => { setDeleteAllModal(true); setDelOtpSent(false); setDelOtpCode(''); setDelError(''); }}
+              onClick={() => { setDeleteAllModal(true); setDelOtpSent(false); setDelOtpCode(''); setDelError(''); setOwnerActionCaptcha(''); }}
               className={`px-3.5 py-2 rounded-xl text-xs inline-flex items-center gap-1.5 transition ${THEME.dangerBtn}`}
             >
               <Trash2 className="w-3.5 h-3.5" /> Delete Account &amp; Data
@@ -4464,7 +4664,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
           </div>
         </div>
 
-        {/* Collapsible Customer Feedback Inbox (Hidden by default to keep stands visible) */}
+        {/* Collapsible Customer Feedback Inbox */}
         <div id="section-feedback" className={`p-4 sm:p-5 space-y-3 ${THEME.card}`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -4614,7 +4814,6 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
                     </span>
                   </div>
 
-                  {/* Active 3 Survey Questions & Keywords Summary Pill */}
                   <div className={`p-3 text-[11px] space-y-1 ${THEME.subCard}`}>
                     <div className="font-bold text-amber-300 flex items-center gap-1">
                       <HelpCircle className="w-3.5 h-3.5" /> Active 3 Survey Questions:
@@ -4672,7 +4871,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
 
                     {s.is_active && (
                       <button
-                        onClick={() => { setCancelStand(s); setCancelOtpSent(false); setCancelOtpCode(''); setCancelError(''); }}
+                        onClick={() => { setCancelStand(s); setCancelOtpSent(false); setCancelOtpCode(''); setCancelError(''); setOwnerActionCaptcha(''); }}
                         className={`py-2.5 px-3 rounded-xl text-xs ${THEME.dangerBtn}`}
                       >
                         Cancel Subscription
@@ -4686,7 +4885,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
         )}
       </section>
 
-      {/* MODAL: Customize 3 Survey Questions (Up to 2 Custom + Presets) & Review Keywords */}
+      {/* MODAL: Customize 3 Survey Questions (Up to 3 Custom + Presets) & Up to 15 Review Keywords */}
       {questionModalStand && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-[100] overscroll-contain">
           <form onSubmit={saveStandQuestionsAndKeywords} className={`max-w-xl w-full max-h-[88vh] flex flex-col overflow-hidden ${THEME.card}`}>
@@ -4694,7 +4893,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
               <div>
                 <h3 className="font-extrabold text-base text-white">Choose 3 Survey Questions &amp; Keywords — {questionModalStand.stand_slug}</h3>
                 <p className="text-[11px] text-stone-300 mt-0.5">
-                  Pick up to 3 preset questions or add up to 2 custom questions (3 total). Guest reviews will naturally highlight these topics and keywords.
+                  Pick presets or write up to 3 custom questions (3 total). Up to 15 keywords rotate across suggested guest reviews.
                 </p>
               </div>
               <button type="button" onClick={() => setQuestionModalStand(null)} className="p-1 rounded-lg hover:bg-white/15">
@@ -4709,7 +4908,6 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
                 </div>
               )}
 
-              {/* Category Filter Chips */}
               <div className="flex flex-wrap gap-1.5">
                 {questionCategories.map((cat) => (
                   <button
@@ -4727,12 +4925,15 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
                 ))}
               </div>
 
-              {/* Curated Question Bank */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-extrabold text-amber-300">
                     Select Preset Questions (
-                    {selectedQuestionIds.length + (customQuestion1.trim() ? 1 : 0) + (customQuestion2.trim() ? 1 : 0)} / 3 Total Selected)
+                    {selectedQuestionIds.length +
+                      (customQuestion1.trim() ? 1 : 0) +
+                      (customQuestion2.trim() ? 1 : 0) +
+                      (customQuestion3.trim() ? 1 : 0)}{' '}
+                    / 3 Total Selected)
                   </span>
                 </div>
 
@@ -4765,10 +4966,9 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
                 </div>
               </div>
 
-              {/* Optional 2 Custom Question Slots */}
               <div className={`p-3.5 space-y-2.5 ${THEME.subCard}`}>
                 <label className="block font-bold text-amber-300">
-                  Optional: Add Up to 2 Custom Questions (Each custom question replaces 1 preset slot)
+                  Optional: Write Up to 3 Custom Questions (Each custom question replaces 1 preset slot)
                 </label>
                 <input
                   type="text"
@@ -4777,7 +4977,10 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
                   onChange={(e) => {
                     const val = e.target.value;
                     setCustomQuestion1(val);
-                    const nextCustomCount = (val.trim() ? 1 : 0) + (customQuestion2.trim() ? 1 : 0);
+                    const nextCustomCount =
+                      (val.trim() ? 1 : 0) +
+                      (customQuestion2.trim() ? 1 : 0) +
+                      (customQuestion3.trim() ? 1 : 0);
                     const allowedPresets = Math.max(0, 3 - nextCustomCount);
                     if (selectedQuestionIds.length > allowedPresets) {
                       setSelectedQuestionIds((prev) => prev.slice(0, allowedPresets));
@@ -4793,7 +4996,10 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
                   onChange={(e) => {
                     const val = e.target.value;
                     setCustomQuestion2(val);
-                    const nextCustomCount = (customQuestion1.trim() ? 1 : 0) + (val.trim() ? 1 : 0);
+                    const nextCustomCount =
+                      (customQuestion1.trim() ? 1 : 0) +
+                      (val.trim() ? 1 : 0) +
+                      (customQuestion3.trim() ? 1 : 0);
                     const allowedPresets = Math.max(0, 3 - nextCustomCount);
                     if (selectedQuestionIds.length > allowedPresets) {
                       setSelectedQuestionIds((prev) => prev.slice(0, allowedPresets));
@@ -4802,23 +5008,41 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
                   placeholder="Custom Question 2 (e.g. Sweets Freshness & Packaging)"
                   className={THEME.input}
                 />
+                <input
+                  type="text"
+                  maxLength={90}
+                  value={customQuestion3}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCustomQuestion3(val);
+                    const nextCustomCount =
+                      (customQuestion1.trim() ? 1 : 0) +
+                      (customQuestion2.trim() ? 1 : 0) +
+                      (val.trim() ? 1 : 0);
+                    const allowedPresets = Math.max(0, 3 - nextCustomCount);
+                    if (selectedQuestionIds.length > allowedPresets) {
+                      setSelectedQuestionIds((prev) => prev.slice(0, allowedPresets));
+                    }
+                  }}
+                  placeholder="Custom Question 3 (e.g. Parking & Seating Comfort)"
+                  className={THEME.input}
+                />
               </div>
 
-              {/* Business Highlight Keywords */}
               <div className={`p-3.5 space-y-1.5 ${THEME.subCard}`}>
                 <label className="block font-bold text-emerald-300">
-                  Business Highlight Keywords (Comma-separated, optional)
+                  Business Highlight Keywords (Up to 15, comma-separated)
                 </label>
                 <input
                   type="text"
-                  maxLength={140}
+                  maxLength={300}
                   value={reviewKeywordsInput}
                   onChange={(e) => setReviewKeywordsInput(e.target.value)}
-                  placeholder="e.g. paneer tikka, filter coffee, quick billing"
+                  placeholder="e.g. paneer tikka, filter coffee, cold coffee, quick billing, clean seating..."
                   className={THEME.input}
                 />
                 <p className="text-[11px] text-stone-300">
-                  These keywords are naturally woven into the suggested guest reviews so they sound authentic and boost local Google Maps search relevance.
+                  All saved keywords (up to 15) are randomly rotated across suggested guest reviews in English, हिंदी, and Hinglish.
                 </p>
               </div>
             </div>
@@ -4829,7 +5053,7 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
                 disabled={questionSaveBusy}
                 className={`w-full py-3 rounded-2xl text-sm disabled:opacity-50 ${THEME.primaryBtn}`}
               >
-                {questionSaveBusy ? 'Saving Questions...' : 'Save 3 Questions & Review Keywords'}
+                {questionSaveBusy ? 'Saving Questions...' : 'Save 3 Questions & 15 Keywords'}
               </button>
             </div>
           </form>
@@ -5047,9 +5271,12 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
             </p>
             {cancelError && <div className="p-3 rounded-xl bg-rose-500/25 border border-rose-400/40 text-rose-100 text-xs font-bold">{cancelError}</div>}
             {!cancelOtpSent ? (
-              <button onClick={initiateCancelOtp} disabled={cancelBusy} className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm">
-                {cancelBusy ? 'Sending OTP PIN...' : 'Send Cancellation PIN to My Email'}
-              </button>
+              <>
+                <TurnstileWidget onVerify={setOwnerActionCaptcha} />
+                <button onClick={initiateCancelOtp} disabled={cancelBusy} className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm">
+                  {cancelBusy ? 'Sending OTP PIN...' : 'Send Cancellation PIN to My Email'}
+                </button>
+              </>
             ) : (
               <form onSubmit={confirmCancelWithOtp} className="space-y-3">
                 <input
@@ -5083,9 +5310,12 @@ function ShopOwnerDashboard({ session, profile, onGoHome }) {
             </p>
             {delError && <div className="p-3 rounded-xl bg-rose-500/25 border border-rose-400/40 text-rose-100 text-xs font-bold">{delError}</div>}
             {!delOtpSent ? (
-              <button onClick={initiateDeleteAllOtp} disabled={delBusy} className="w-full py-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm shadow">
-                {delBusy ? 'Sending Deletion OTP...' : 'Send 8-Digit Deletion OTP to My Email'}
-              </button>
+              <>
+                <TurnstileWidget onVerify={setOwnerActionCaptcha} />
+                <button onClick={initiateDeleteAllOtp} disabled={delBusy} className="w-full py-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm shadow">
+                  {delBusy ? 'Sending Deletion OTP...' : 'Send 8-Digit Deletion OTP to My Email'}
+                </button>
+              </>
             ) : (
               <form onSubmit={confirmDeleteAllWithOtp} className="space-y-3">
                 <input
