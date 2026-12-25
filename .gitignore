@@ -1,5 +1,19 @@
+# Dependencies & build output
 node_modules
 dist
+
+# Environment & secrets
 .env
 .env.local
 .env.*.local
+
+# Keys & local encrypted backups
+*.pem
+*.key
+*.enc
+*.sql.gz
+
+# Scratch & temporary files
+*.bak
+*.tmp
+app1.js
